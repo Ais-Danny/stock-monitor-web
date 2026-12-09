@@ -1,0 +1,23 @@
+.venv/
+.venv-linux/
+__pycache__/
+*.pyc
+*.pyo
+frontend/node_modules/
+frontend/dist/
+.chrome-*/
+*.log
+export/
+
+# 运行时状态（自动生成，不纳入版本控制）
+config.json
+cache/
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo
+.env
+.env.*
