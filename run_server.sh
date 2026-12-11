@@ -13,4 +13,5 @@ if [ ! -x "$VENV/bin/python" ]; then
   exit 1
 fi
 
+"$VENV/bin/python" -m alembic upgrade head
 exec "$VENV/bin/python" -m uvicorn backend.app:app --host 0.0.0.0 --port 8000

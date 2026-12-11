@@ -1,19 +1,47 @@
 import type {
+  AdminUser,
   AppConfig,
+  AuthUser,
   Emotion,
   KlineBar,
   KlinePeriod,
   MinutePoint,
   Quote,
+  QuotesResponse,
   RankingRow,
   SearchResult,
-  SortKey,
   Trade,
   TrendPoint,
   ZtSnapshot,
 } from './types'
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+  detail?: unknown
+
+  constructor(message: string, status: number, code?: string, detail?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.detail = detail
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null
+let passwordChangeHandler: (() => void) | null = null
+let redirecting = false
+
+export function setUnauthorizedHandler(handler: () => void) {
+  unauthorizedHandler = handler
+}
+
+export function setPasswordChangeHandler(handler: () => void) {
+  passwordChangeHandler = handler
+}
 
 interface RequestOptions extends RequestInit {
   query?: Record<string, string | number | boolean | undefined>
@@ -36,22 +64,52 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   try {
     const res = await fetch(url, {
       ...init,
+      credentials: 'include',
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
+        'X-Requested-With': 'fetch',
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...headers,
       },
     })
     if (!res.ok) {
-      let detail = `HTTP ${res.status}`
+      let detail: unknown = `HTTP ${res.status}`
       try {
         const body = await res.json()
-        if (body?.detail) detail = String(body.detail)
+        if (body?.detail !== undefined) detail = body.detail
       } catch {
         // ignore
       }
-      throw new Error(detail)
+      const detailObj =
+        detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : null
+      const code =
+        typeof detailObj?.code === 'string'
+          ? String(detailObj.code)
+          : detail === 'password_change_required'
+            ? 'password_change_required'
+            : undefined
+      const message =
+        typeof detail === 'string'
+          ? detail
+          : typeof detailObj?.message === 'string'
+            ? String(detailObj.message)
+            : `请求失败（HTTP ${res.status}）`
+      const error = new ApiError(message, res.status, code, detail)
+
+      const isAuthPath =
+        path === '/api/auth/login' || path === '/api/auth/me'
+      if (res.status === 401 && !isAuthPath && !redirecting) {
+        redirecting = true
+        unauthorizedHandler?.()
+        window.setTimeout(() => {
+          redirecting = false
+        }, 1200)
+      }
+      if (res.status === 403 && code === 'password_change_required') {
+        passwordChangeHandler?.()
+      }
+      throw error
     }
     return (await res.json()) as T
   } catch (err) {
@@ -64,10 +122,62 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 }
 
-// ── 配置 / 自选 ──
+// ── 认证 ──
+export const login = (username: string, password: string) =>
+  request<{ user: AuthUser }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+
+export const logout = () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
+
+export const fetchMe = () => request<{ user: AuthUser }>('/api/auth/me')
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  request<{ user: AuthUser }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  })
+
+// ── 管理员用户管理 ──
+export const listUsers = () => request<{ users: AdminUser[] }>('/api/admin/users')
+
+export const createUser = (payload: {
+  username: string
+  password: string
+  display_name?: string
+  is_admin?: boolean
+  force_change?: boolean
+}) =>
+  request<{ user: AdminUser }>('/api/admin/users', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const updateUser = (
+  id: number,
+  payload: { display_name?: string; is_admin?: boolean; is_active?: boolean },
+) =>
+  request<{ user: AdminUser }>(`/api/admin/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+
+export const resetPassword = (id: number, password: string) =>
+  request<{ user: AdminUser }>(`/api/admin/users/${id}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  })
+
+// ── 自选配置 ──
 export const getConfig = () => request<AppConfig>('/api/config')
 
-export const updateConfig = (patch: Partial<Pick<AppConfig, 'refresh_interval_ms' | 'sort'> & { stock_list: string[] }>) =>
+export const updateConfig = (
+  patch: Partial<Pick<AppConfig, 'refresh_interval_ms' | 'sort'> & { stock_list: string[] }>,
+) =>
   request<AppConfig>('/api/config', { method: 'PUT', body: JSON.stringify(patch) })
 
 export const addStock = (code: string) =>
@@ -89,13 +199,15 @@ export const reorderStocks = (codes: string[]) =>
   })
 
 // ── 行情 ──
-export const fetchQuotes = (codes: string[]) =>
-  request<{ quotes: Quote[]; ts: number }>('/api/quotes', {
-    query: { codes: codes.join(',') },
+export const fetchQuotes = (extraCodes: string[] = [], force = false) =>
+  request<QuotesResponse>('/api/quotes', {
+    query: {
+      codes: extraCodes.join(','),
+      force: force ? 1 : undefined,
+    },
   })
 
-export const fetchIndices = () =>
-  request<{ quotes: Quote[]; ts: number }>('/api/indices')
+export const fetchIndices = () => request<QuotesResponse>('/api/indices')
 
 // ── 搜索 ──
 export const searchStocks = (q: string) =>
@@ -103,10 +215,13 @@ export const searchStocks = (q: string) =>
 
 // ── 连板梯队 ──
 export const fetchZtSnapshot = (force = false) =>
-  request<{ snapshot: ZtSnapshot | null; error?: string }>('/api/zt/snapshot', {
-    query: { force: force ? 1 : 0 },
-    timeoutMs: 90000,
-  })
+  request<{ snapshot: ZtSnapshot | null; error?: string; forced_ignored?: boolean }>(
+    '/api/zt/snapshot',
+    {
+      query: { force: force ? 1 : 0 },
+      timeoutMs: 90000,
+    },
+  )
 
 export const fetchZtEmotion = (date = '') =>
   request<{ emotion: Emotion | null }>('/api/zt/emotion', {
@@ -146,4 +261,4 @@ export const fetchTrades = (code: string, limit = 10) =>
 export const fetchRanking = (limit = 60) =>
   request<{ rows: RankingRow[] }>('/api/ranking', { query: { limit } })
 
-export type { SortKey }
+export type { AdminUser, AuthUser, Quote, QuotesResponse }

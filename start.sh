@@ -30,7 +30,7 @@ if [ ! -x "$VENV/bin/python" ]; then
   "$VENV/bin/python" -m pip install -r requirements.txt
 else
   echo "[1/3] 虚拟环境已存在：$VENV"
-  if ! "$VENV/bin/python" -c "import fastapi, uvicorn, requests" >/dev/null 2>&1; then
+  if ! "$VENV/bin/python" -c "import fastapi, uvicorn, requests, sqlalchemy, alembic, pwdlib" >/dev/null 2>&1; then
     echo "       依赖缺失，安装 requirements.txt…"
     "$VENV/bin/python" -m pip install -r requirements.txt
   fi
@@ -51,6 +51,9 @@ if ! command -v curl >/dev/null 2>&1; then
   echo "提示：未检测到 curl，股票搜索可能不可用（Debian/Ubuntu: sudo apt install curl）"
 fi
 
-echo "[3/3] 启动 A股监控 Web：http://0.0.0.0:8000"
+echo "[3/4] 数据库迁移"
+"$VENV/bin/python" -m alembic upgrade head
+
+echo "[4/4] 启动 A股监控 Web：http://0.0.0.0:8000"
 echo "      本机 http://127.0.0.1:8000；局域网手机使用 http://<本机IP>:8000"
 exec "$VENV/bin/python" -m uvicorn backend.app:app --host 0.0.0.0 --port 8000

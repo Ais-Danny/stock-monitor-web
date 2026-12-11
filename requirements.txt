@@ -1,3 +1,6 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 requests>=2.31
+sqlalchemy>=2.0,<2.2
+alembic>=1.13
+pwdlib[argon2]>=0.2

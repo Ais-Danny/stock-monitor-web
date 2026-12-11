@@ -9,7 +9,12 @@ User=root
 WorkingDirectory=/opt/stockmonitorweb
 Environment=TZ=Asia/Shanghai
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/stockmonitorweb/.venv/bin/python -m uvicorn backend.app:app --host 0.0.0.0 --port 18080
+Environment=DATABASE_URL=sqlite:////opt/stockmonitorweb/data/stockmonitor.db
+Environment=COOKIE_SECURE=0
+Environment=SESSION_TTL_DAYS=7
+Environment=QUOTE_HUB_ENABLED=1
+ExecStartPre=/opt/stockmonitorweb/.venv/bin/python -m alembic upgrade head
+ExecStart=/opt/stockmonitorweb/.venv/bin/python -m uvicorn backend.app:app --host 0.0.0.0 --port 18080 --workers 1
 Restart=always
 RestartSec=3
 KillSignal=SIGINT

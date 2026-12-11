@@ -9,6 +9,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useConfigStore } from '@/stores/config'
 import { useLadderStore } from '@/stores/ladder'
 import { useQuotesStore } from '@/stores/quotes'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { RowTag, WatchRow, WatchSortKey } from '@/types/ui'
 import { downloadCsv, fmtAmount, fmtDateTime, fmtPct, tone } from '@/utils/format'
@@ -24,12 +25,22 @@ const sortDir = ref<'asc' | 'desc'>('desc')
 const isMobile = useMediaQuery('(max-width: 720px)')
 
 const INDEX_CODES = new Set(['sh000001', 'sz399001', 'sz399006', 'sh000688'])
-
-const STORAGE_KEY = 'stock-monitor:watch-sort'
+const auth = useAuthStore()
+const sortStorageKey = computed(
+  () => `stock-monitor:watch-sort:${auth.user?.id ?? 'anon'}`,
+)
 
 function loadSortPref() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    let raw = localStorage.getItem(sortStorageKey.value)
+    if (!raw) {
+      const legacy = localStorage.getItem('stock-monitor:watch-sort')
+      if (legacy) {
+        raw = legacy
+        localStorage.setItem(sortStorageKey.value, legacy)
+        localStorage.removeItem('stock-monitor:watch-sort')
+      }
+    }
     if (!raw) return
     const parsed = JSON.parse(raw)
     if (parsed?.key) sortKey.value = parsed.key
@@ -40,8 +51,13 @@ function loadSortPref() {
 }
 loadSortPref()
 
+watch(sortStorageKey, () => loadSortPref())
+
 watch([sortKey, sortDir], () => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ key: sortKey.value, dir: sortDir.value }))
+  localStorage.setItem(
+    sortStorageKey.value,
+    JSON.stringify({ key: sortKey.value, dir: sortDir.value }),
+  )
 })
 
 onMounted(() => {

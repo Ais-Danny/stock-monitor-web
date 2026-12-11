@@ -22,6 +22,9 @@ DEFAULT_STOCKS: List[str] = [
     "sz000716",
 ]
 
+# 管理员新建用户时的默认自选：仅一只，其余由用户自行添加
+NEW_USER_STOCKS: List[str] = ["sh600519"]
+
 _DEFAULT_CONFIG: Dict[str, Any] = {
     "model": "dev",
     "refresh_interval_ms": 2000,

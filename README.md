@@ -14,6 +14,10 @@
 - **情绪周期**：涨停家数 / 炸板率 / 最高板 / 晋级率四维趋势图，可回看当日复盘。
 - **市场异动**：全市场 5 分钟涨速榜，5 秒刷新。
 - **股票搜索**：按名称/代码搜索 A 股，加入自选或直接查看详情。
+- **多用户与登录**：管理员创建账号（可选普通用户 / 管理员），每用户独立自选；首次管理员 `admin / admin` 登录后强制改密；
+  管理员可新增、禁用、启用、重置密码、调整角色。
+- **共享行情缓存**：服务端按活跃用户自选并集统一刷新行情，客户端只读缓存；分时/逐笔/K线/
+  涨速榜/搜索也共享 TTL 缓存，多客户端不会按人数放大上游请求。
 - **移动端**：自选改为卡片列表，**长按上下拖动排序、左右滑动露出删除按钮**；详情页可展开盘口/成交；全站响应式布局。
 
 > 数据仅用于学习与研究，不构成任何投资建议。
@@ -32,13 +36,18 @@
 | --- | --- |
 | ![昨日竞价](shots/auction.png) | ![历史复盘](shots/history.png) |
 
+| 用户管理 | 新增用户（选择角色） |
+| --- | --- |
+| ![用户管理](shots/admin-users.png) | ![新增用户](shots/admin-create-user.png) |
+
 ## 移动端
 
 宽度 ≤720px 时自动切换为手机布局：
 
 - **自选卡片列表**：点击卡片打开详情；**长按 420ms 后上下拖动排序**；**左右滑动露出删除按钮**。
 - 排序仅在「默认顺序」下可用；改成涨幅/量比/距涨停排序后，长按会提示先恢复默认顺序。
-- **手机详情页**：分时图下方新增「盘口」按钮，可展开五档盘口与最近成交；头部统计、Tab、图表按手机宽度重新排版。
+- **手机详情页**：默认同时展示图表、五档盘口与最近成交——上方图表，下方盘口与成交左右并排，一屏可见；
+  分时与日K/1分/5分都适用，也可「收起盘口」让图表全屏。头部统计、Tab、图表按手机宽度重新排版。
 - 连板梯队、竞价、历史复盘、情绪趋势、涨速榜的面板标题、统计卡片、日期列表、TOP3 卡片均做了移动端重排，页面无横向溢出。
 - 已用 **390×844** 与 **360×800** 移动视口 + Playwright 验证：长按拖动排序、左右滑动删除、卡片点击、盘口展开、手机搜索、全部页面无横向溢出。
 
@@ -46,9 +55,9 @@
 | --- | --- | --- |
 | ![手机自选](shots/mobile-watchlist.png) | ![长按拖动](shots/mobile-watchlist-drag.png) | ![左滑删除](shots/mobile-watchlist-swipe.png) |
 
-| 手机 · 个股详情 | 手机 · 展开盘口 |
+| 手机 · 个股详情（分时） | 手机 · 日K+盘口+成交 |
 | --- | --- |
-| ![手机详情](shots/mobile-detail.png) | ![手机盘口](shots/mobile-detail-side.png) |
+| ![手机详情](shots/mobile-detail.png) | ![手机日K盘口成交](shots/mobile-detail-day.png) |
 
 ### 手机访问
 
@@ -58,17 +67,17 @@
 2. 电脑执行 `ipconfig`，找到当前网卡的 IPv4 地址（如 `192.168.1.23`）；
 3. 手机浏览器打开 `http://192.168.1.23:8000`。
 
-Windows 防火墙需要允许 Python（或 8000 端口）入站。服务没有登录鉴权，
-请只在可信局域网中使用；如需恢复仅本机访问，可手动用 `--host 127.0.0.1` 启动。
+Windows 防火墙需要允许 Python（或 8000 端口）入站。
+服务已接入登录认证，手机首次访问需使用管理员创建的账号登录。
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
-| 后端 | Python 3.13 · FastAPI · Uvicorn · requests |
+| 后端 | Python 3.13 · FastAPI · Uvicorn · requests · SQLAlchemy 2 · Alembic · pwdlib/Argon2 |
 | 前端 | Vue 3（组合式 API）· TypeScript · Vite 6 · Pinia · Vue Router · ECharts 5 |
 | 数据 | 腾讯行情 / 腾讯分时 / 腾讯逐笔 / 新浪 K 线 / 东方财富涨停池、炸板池、涨速榜、搜索 |
-| 存储 | `config.json` 自选配置 · `cache/zt_YYYYMMDD.json` 梯队日缓存 |
+| 存储 | SQLite（`data/stockmonitor.db`，可切 MySQL）· `cache/zt_YYYYMMDD.json` 梯队日缓存 |
 
 平台支持 Windows / Linux / macOS。后端与前端均为跨平台实现，只有一键启动脚本区分
 `.bat` 与 `.sh`；A 股缓存日期、15:05 终结判断、交易时段与顶栏时钟统一按北京时间。
@@ -83,13 +92,20 @@ START.bat
 
 1. 创建 `.venv` 并安装 `requirements.txt`（清华镜像）
 2. 若 `frontend/dist` 不存在，执行 `npm install` + `npm run build`
-3. 启动并监听 `0.0.0.0:8000`（本机自动打开 `http://127.0.0.1:8000`）
+3. 执行 `alembic upgrade head`，启动并监听 `0.0.0.0:8000`（本机自动打开 `http://127.0.0.1:8000`）
+
+首次启动会创建初始管理员 **`admin / admin`**，登录后强制修改密码。管理员可在「用户管理」页创建其他账号，
+创建时明确选择「普通用户 / 管理员」角色；每个用户拥有独立自选，新用户默认只有 1 只自选
+（贵州茅台 `sh600519`），其余由用户自行添加。
 
 已经构建好前端时，也可以手动启动：
 
 ```bash
+.venv\Scripts\python.exe -m alembic upgrade head
 .venv\Scripts\python.exe -m uvicorn backend.app:app --host 0.0.0.0 --port 8000
 ```
+
+数据默认保存在 `data/stockmonitor.db`（已 gitignore）。通过 `DATABASE_URL` 可切换数据库。
 
 ### Linux / macOS
 
@@ -119,17 +135,21 @@ sudo tar -xzf stockmonitorweb.tar.gz -C /opt/stockmonitorweb   # 或直接复制
 cd /opt/stockmonitorweb
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+sudo mkdir -p data
 sudo cp deploy/stockmonitorweb.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now stockmonitorweb.service
 curl http://127.0.0.1:18080/api/health
 ```
 
+- 单元已包含 `ExecStartPre=alembic upgrade head`、`--workers 1` 与 SQLite 路径；
+  首次启动自动创建 `admin / admin`（登录后强制改密）。
 - Debian 最小系统需先安装：`sudo apt install python3-venv curl`。
 - 日志：`journalctl -u stockmonitorweb.service -f`。
-- 更新代码：替换 `/opt/stockmonitorweb/backend` 与 `frontend/dist`，保留 `config.json` / `cache/`，
-  然后 `sudo systemctl restart stockmonitorweb.service`。
+- 更新代码：替换 `/opt/stockmonitorweb/backend`、`frontend/dist` 与 `migrations`，保留
+  `config.json` / `cache/` / `data/`，然后 `sudo systemctl restart stockmonitorweb.service`。
 - 单元默认 `User=root`；若改用普通用户，请同步调整目录写权限。
+- 多 worker 会让进程内 Quote Hub 与 TTL 缓存分裂，必须保持 `--workers 1`；横向扩展需 Redis/独立 Hub。
 
 ### 开发模式
 
@@ -154,68 +174,113 @@ npm run build
 
 ```
 backend/
-├── app.py                    FastAPI 入口与全部 API
-├── config_store.py           自选配置读写（线程安全、原子落盘）
+├── app.py                    FastAPI 工厂 / lifespan / 静态托管 / 路由注册
+├── settings.py               环境变量配置（DATABASE_URL / Cookie / Hub 参数）
+├── timeutil.py               北京时间与交易时段
+├── validation.py             股票代码校验与归一化
+├── config_store.py           旧 JSON 配置（仅保留 DEFAULT_STOCKS 作为迁移来源）
 ├── paths.py                  项目路径
+├── db/                       SQLAlchemy 模型 / 仓储 / 连接
+├── auth/                     密码哈希 / Cookie 会话 / 限流 / 认证依赖
+├── api/                      auth / admin / config / market / charts / zt 路由
+├── scripts/bootstrap.py       初始管理员与旧 config.json 导入
 └── services/
-    ├── stock_service.py      腾讯批量行情 + 五档盘口
-    ├── zt_service.py         东财涨停池/炸板池 + 日缓存 + 情绪统计
-    ├── kline_service.py      日K / 5分 / 1分（新浪主源 + 东财备源）
-    ├── chart_service.py      分时（腾讯 proxy 主源 + 东财备源）
-    ├── trade_service.py      最近成交（腾讯逐笔主源 + 东财备源）
-    ├── ranking_service.py    全市场涨速榜
-    └── search_service.py     股票搜索（curl 主路径）
+    ├── quote_hub.py           活跃用户自选并集 + 指数 + 临时需求的共享行情 Hub
+    ├── cache.py               有界 TTL 缓存 + 按键单飞
+    ├── stock_service.py       腾讯批量行情 + 五档盘口
+    ├── zt_service.py          东财涨停池/炸板池 + 日缓存 + 情绪统计
+    ├── kline_service.py       日K / 5分 / 1分（新浪主源 + 东财备源）
+    ├── chart_service.py       分时（腾讯 proxy 主源 + 东财备源）
+    ├── trade_service.py       最近成交（腾讯逐笔主源 + 东财备源）
+    ├── ranking_service.py     全市场涨速榜
+    └── search_service.py      股票搜索（curl 主路径）
+migrations/                    Alembic 迁移
+tests/                         后端 pytest（认证/隔离/Hub/缓存）
 frontend/
 ├── src/
-│   ├── api/                  类型与请求封装
-│   ├── stores/               Pinia：config / quotes（行情总线）/ ladder / ui
+│   ├── api/                  类型与请求封装（Cookie / 401 / 管理 API）
+│   ├── stores/               auth / session / config / quotes / ladder / ui
 │   ├── composables/          usePolling / useClock / useMediaQuery
-│   ├── components/           表格、手机卡片列表、情绪面板、图表、盘口、逐笔、弹窗等
-│   ├── views/                自选 / 梯队 / 竞价 / 历史 / 情绪 / 异动
+│   ├── components/           表格、手机卡片列表、情绪面板、图表、盘口、逐笔、用户菜单等
+│   ├── views/                登录 / 改密 / 自选 / 梯队 / 竞价 / 历史 / 情绪 / 异动 / 用户管理
 │   └── utils/                格式化、交易时段、ECharts 配置
 ├── scripts/shots.mjs         桌面视觉验收（Playwright）
 ├── scripts/mobile-shots.mjs  手机手势与布局验收（390×844）
+├── scripts/e2e-auth.mjs      双用户登录/改密/管理/隔离验收
 └── public/favicon.svg
 cache/                        历史梯队快照（运行时生成；本地已预置 27 个交易日，已 gitignore）
-config.json                   自选股与刷新间隔（运行时生成，已 gitignore；默认列表见 config_store.py）
+data/                         SQLite 数据库（运行时生成，已 gitignore）
+config.json                   旧自选配置（仅首次迁移导入，已 gitignore）
 shots/                        验收截图
-START.bat                     一键启动（Windows）
-run_server.bat                仅启动 FastAPI 服务（Windows）
-start.sh                      一键启动（Linux / macOS）
-run_server.sh                 仅启动 FastAPI 服务（Linux / macOS）
+CHANGELOG.md                  版本日志（当前版本号保持 1.0.0）
 deploy/stockmonitorweb.service Linux systemd 示例（/opt/stockmonitorweb，18080）
 ```
 
 ## API 一览
 
+除 `/api/health` 与登录相关接口外，所有接口都需要 Cookie 会话登录；未完成首次改密前业务接口返回
+`403 password_change_required`。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/config` | 自选配置 |
-| PUT | `/api/config` | 更新刷新间隔 / 排序 |
+| POST | `/api/auth/login` | 登录，设置 HttpOnly Cookie |
+| POST | `/api/auth/logout` | 退出登录 |
+| GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/auth/change-password` | 修改密码（首登强制） |
+| GET | `/api/admin/users` | 用户列表（管理员） |
+| POST | `/api/admin/users` | 创建用户（管理员） |
+| PATCH | `/api/admin/users/{id}` | 启用/禁用/角色（管理员） |
+| POST | `/api/admin/users/{id}/reset-password` | 重置密码（管理员） |
+| GET | `/api/config` | 当前用户自选配置 |
+| PUT | `/api/config` | 更新刷新间隔 / 排序 / 自选 |
 | POST | `/api/config/add` | 添加自选 |
 | POST | `/api/config/remove` | 删除自选 |
 | POST | `/api/config/reorder` | 调整顺序 |
-| GET | `/api/quotes?codes=...` | 批量行情（含五档与封单） |
-| GET | `/api/indices` | 四大指数 |
-| GET | `/api/search?q=` | 股票搜索 |
+| GET | `/api/quotes?codes=...&force=` | 共享行情缓存（自选与指数自动包含，codes 为梯队/详情额外代码） |
+| GET | `/api/indices` | 四大指数缓存 |
+| GET | `/api/search?q=` | 股票搜索（共享 TTL 缓存） |
 | GET | `/api/zt/snapshot?force=` | 连板梯队快照 + 统计 |
 | GET | `/api/zt/emotion?date=` | 晋级率（昨日涨停→今日续板） |
 | GET | `/api/zt/previous?date=` | 上一交易日快照（竞价页） |
 | GET | `/api/zt/history/dates` | 已缓存交易日 |
 | GET | `/api/zt/history/{qdate}` | 指定交易日快照 |
 | GET | `/api/zt/trend` | 情绪周期序列 |
-| GET | `/api/minute?code=` | 分时 |
-| GET | `/api/kline?code=&period=&limit=` | 日K / 1分 / 5分 |
-| GET | `/api/trades?code=&limit=` | 最近成交 |
-| GET | `/api/ranking?limit=` | 涨速榜 |
+| GET | `/api/minute?code=` | 分时（共享 TTL 缓存） |
+| GET | `/api/kline?code=&period=&limit=` | 日K / 1分 / 5分（共享 TTL 缓存） |
+| GET | `/api/trades?code=&limit=` | 最近成交（共享 TTL 缓存） |
+| GET | `/api/ranking?limit=` | 涨速榜（共享 TTL 缓存） |
+| GET | `/api/health` | 健康检查（公开，不返回用户数据） |
 
 ## 关键实现说明
 
-### 行情总线（Web 版 QuoteHub）
+### 多用户与登录
 
-前端只有一个全局行情轮询：各视图通过 `useQuotesStore().setDemand(owner, codes)` 注册需求，
-总线每轮合并去重后批量请求，避免自选 / 梯队 / 详情同时打开时对腾讯重复发请求。
-订阅变化会立即唤醒一轮；交易时段使用配置间隔（默认 2 秒），休市自动降到 30 秒。
+- 初始管理员 `admin / admin`，登录后强制修改密码；管理员创建其他账号并选择「普通用户 / 管理员」角色，
+  普通用户不开放注册。
+- HttpOnly Cookie 会话，数据库只保存 token 的 SHA-256；密码使用 Argon2；登录失败按 IP+用户名限流。
+- 每个用户有独立的 `watchlist_items` 与 `user_preferences`；旧 `config.json` 在首次初始化时导入管理员。
+- 管理员可新增、禁用/启用、重置密码，并可在用户列表中「设为管理员 / 设为普通用户」；
+  禁用或重置会立即回收该用户的会话。
+- 前端有 `/login`、`/change-password`、`/admin/users` 路由与全局 401 处理。
+
+### 数据库（SQLite → MySQL）
+
+- SQLAlchemy 2.0 + Alembic；默认 `DATABASE_URL=sqlite:///./data/stockmonitor.db`。
+- 切换 MySQL：安装 `pymysql`，设置 `DATABASE_URL=mysql+pymysql://user:pass@host/db`，
+  对空库执行 `alembic upgrade head`，业务代码无需修改。
+- SQLite 启用 WAL、`busy_timeout=15s`；启动脚本/服务单元自动执行迁移。
+
+### 服务端 Quote Hub 与共享缓存
+
+- 登录用户每次请求只更新内存活跃时间；登录/首次请求时从数据库加载自选并注册。
+- 后台线程每 2 秒（交易时段）/30 秒（休市）合并：
+  所有活跃用户自选 + 四大指数 + 梯队/详情临时需求，按 60 只/批请求腾讯一次。
+- `/api/quotes` 只读缓存；请求的额外代码登记为 30 秒临时需求。缓存缺失/过期时由一个
+  leader 单飞刷新，其他并发请求等待并复用；手动 `force` 在 1 秒内合并，多个客户端不会各打一次上游。
+- 响应带 `X-Cache: HIT/MISS/STALE`、`age_ms`、`stale`、`missing`，便于确认缓存状态。
+- 分时、逐笔、K 线、涨速榜、搜索使用有界 `TTLCache` + 按 key 单飞；缓存 key 不含用户标识，
+  市场数据可安全共享。建议 TTL：分时/逐笔 3s，K线 30-60s，涨速榜 5s，搜索 60-300s。
+- 进程内 Hub/TTL 缓存要求 **单 worker**；多 worker 需 Redis/独立 Hub 进程。
 
 ### 涨停池的三个坑
 
@@ -263,30 +328,32 @@ RST（`RemoteDisconnected`）。因此 Web 版把**腾讯逐笔分页接口**作
 
 ## 验收
 
-项目没有自动化单元测试，主要依靠接口自测与 Playwright 视觉验收。
+后端使用 pytest（临时 SQLite + mock 上游），前端使用 Playwright。
 
 ```bash
-# 后端自测
-.venv\Scripts\python.exe -m backend.services.zt_service          # 打印涨停池分组
-.venv\Scripts\python.exe -m backend.services.zt_service --force  # 强制重拉
+# 后端测试：认证 / 权限 / 用户隔离 / Quote Hub 单飞 / TTL 缓存
+.venv\Scripts\python.exe -m pytest -q tests
 
-# 视觉验收（需要先启动服务；npm install 已包含 playwright-core）
+# 数据层自测
+.venv\Scripts\python.exe -m backend.services.zt_service
+.venv\Scripts\python.exe -m backend.services.zt_service --force
+
+# 双用户登录 / 强制改密 / 管理员 / 自选隔离（需要独立测试服务）
 cd frontend
-node scripts/shots.mjs          # 桌面 1600×1000
-node scripts/mobile-shots.mjs   # 手机 390×844：长按拖动、左右滑动删除、盘口展开
+E2E_BASE=http://127.0.0.1:8001 node scripts/e2e-auth.mjs
+
+# 视觉验收（先启动服务；脚本会自动登录）
+SM_USERNAME=admin SM_PASSWORD=admin SM_NEW_PASSWORD=admin12345 node scripts/shots.mjs
+SM_USERNAME=admin SM_PASSWORD=admin12345 node scripts/mobile-shots.mjs
 ```
 
-`scripts/shots.mjs` 与 `scripts/mobile-shots.mjs` 默认按平台寻找 Chrome；
-如本机安装位置不同，设置环境变量指定，例如：
+- 视觉脚本使用新的登录页面；首次 `admin/admin` 会自动改密为 `SM_NEW_PASSWORD`，请只在测试库上使用。
+- `scripts/shots.mjs` 与 `scripts/mobile-shots.mjs` 默认按平台寻找 Chrome；如位置不同设置 `CHROME_PATH`。
+- 截图输出至 `../shots/`。
 
-```bash
-CHROME_PATH=/usr/bin/chromium node scripts/mobile-shots.mjs
-```
-
-截图输出至 `../shots/`。
-
-验收覆盖：自选 36 行行情、梯队 56 行、个股详情四个 Tab、竞价 108 行、历史 27 个交易日、
-情绪趋势 Canvas、涨速榜 60 行、搜索弹窗；手机端长按拖动排序、左右滑动删除、盘口展开。
+验收覆盖：登录/强制改密/管理员创建用户、双用户自选隔离、Hub 并发单飞、TTL 缓存、自选 36 行、
+梯队 56 行、个股详情四个 Tab、竞价 108 行、历史 27 个交易日、情绪趋势 Canvas、涨速榜 60 行、
+搜索弹窗；手机端长按拖动排序、左右滑动删除、图表/盘口/成交同屏、盘口收起。
 
 ## 已知限制
 
@@ -294,3 +361,7 @@ CHROME_PATH=/usr/bin/chromium node scripts/mobile-shots.mjs
 - 腾讯 / 东财接口为公开网页接口，可能因网络环境、限流或接口调整而失败；失败时界面保留旧数据。
 - 逐笔为 3 秒快照级聚合，不是 Level-2 逐笔。
 - 指数没有五档与涨跌停，详情页会自动隐藏右侧盘口。
+- 默认管理员为 `admin / admin`，首次登录强制改密；HTTP 局域网传输下 Cookie 未启用 Secure，
+  建议仅可信网络使用，后续可加 HTTPS 反向代理并设置 `COOKIE_SECURE=1`。
+- Quote Hub 与 TTL 缓存均在单进程内，**必须保持单 worker**；多 worker 需迁移到 Redis/独立 Hub。
+- 账号由管理员创建，不开放自助注册；管理员重置密码后用户需重新登录并改密。

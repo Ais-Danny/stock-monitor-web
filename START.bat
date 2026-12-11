@@ -15,7 +15,7 @@ if not exist ".venv\Scripts\python.exe" (
   if errorlevel 1 goto :err
 ) else (
   echo [1/3] Python 虚拟环境已存在
-  ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, requests" >nul 2>nul
+  ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, requests, sqlalchemy, alembic, pwdlib" >nul 2>nul
   if errorlevel 1 (
     echo       检测到依赖缺失，补装 requirements.txt...
     ".venv\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt

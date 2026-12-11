@@ -12,6 +12,10 @@ export/
 # 运行时状态（自动生成，不纳入版本控制）
 config.json
 cache/
+data/
+*.db
+*.db-wal
+*.db-shm
 
 # 系统 / 编辑器
 .DS_Store

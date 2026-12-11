@@ -165,5 +165,28 @@ export interface AppConfig {
   stock_list: string[]
 }
 
+export interface AuthUser {
+  id: number
+  username: string
+  display_name: string
+  is_admin: boolean
+  is_active: boolean
+  must_change_password: boolean
+}
+
+export interface AdminUser extends AuthUser {
+  watchlist_count: number
+  created_at: string
+  last_login_at: string | null
+}
+
+export interface QuotesResponse {
+  quotes: Quote[]
+  ts: number
+  age_ms?: number
+  stale?: boolean
+  missing?: string[]
+}
+
 export type SortKey = 'default' | 'pct_desc' | 'volr_desc' | 'dist_asc'
 export type KlinePeriod = 'day' | 'min1' | 'min5'

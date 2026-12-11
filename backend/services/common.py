@@ -53,3 +53,6 @@ UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/120.0.0.0 Safari/537.36"
 )
+
+# 顶栏固定展示的四大指数
+INDICES = ["sh000001", "sz399001", "sz399006", "sh000688"]

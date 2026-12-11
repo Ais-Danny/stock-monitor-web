@@ -12,6 +12,14 @@ export const useConfigStore = defineStore('config', {
     error: '',
   }),
   actions: {
+    reset() {
+      this.stockList = []
+      this.intervalMs = 2000
+      this.sort = 'default'
+      this.loaded = false
+      this.loading = false
+      this.error = ''
+    },
     apply(cfg: AppConfig) {
       this.stockList = [...cfg.stock_list]
       this.intervalMs = cfg.refresh_interval_ms

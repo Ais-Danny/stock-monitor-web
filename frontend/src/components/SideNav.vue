@@ -1,19 +1,28 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from './AppIcon.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
 const ui = useUiStore()
+const auth = useAuthStore()
 
-const items = [
-  { path: '/watchlist', label: '自选行情', icon: 'star' },
-  { path: '/ladder', label: '连板梯队', icon: 'layers' },
-  { path: '/auction', label: '昨日竞价', icon: 'clock' },
-  { path: '/history', label: '历史复盘', icon: 'archive' },
-  { path: '/emotion', label: '情绪周期', icon: 'activity' },
-  { path: '/ranking', label: '市场异动', icon: 'zap' },
-]
+const items = computed(() => {
+  const base = [
+    { path: '/watchlist', label: '自选行情', icon: 'star' },
+    { path: '/ladder', label: '连板梯队', icon: 'layers' },
+    { path: '/auction', label: '昨日竞价', icon: 'clock' },
+    { path: '/history', label: '历史复盘', icon: 'archive' },
+    { path: '/emotion', label: '情绪周期', icon: 'activity' },
+    { path: '/ranking', label: '市场异动', icon: 'zap' },
+  ]
+  if (auth.isAdmin) {
+    base.push({ path: '/admin/users', label: '用户管理', icon: 'users' })
+  }
+  return base
+})
 </script>
 
 <template>

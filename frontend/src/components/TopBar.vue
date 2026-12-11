@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from './AppIcon.vue'
 import Sparkline from './Sparkline.vue'
+import UserMenu from './UserMenu.vue'
 import { useClock } from '@/composables/useClock'
 import { useConfigStore } from '@/stores/config'
 import { useQuotesStore } from '@/stores/quotes'
@@ -103,6 +104,7 @@ async function onIntervalChange(event: Event) {
         <AppIcon name="search" :size="15" />
         <span class="search-label">搜索</span>
       </button>
+      <UserMenu />
     </div>
   </header>
 </template>

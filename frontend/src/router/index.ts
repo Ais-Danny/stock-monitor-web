@@ -1,9 +1,23 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', redirect: '/watchlist' },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/views/LoginView.vue'),
+      meta: { title: '登录', public: true, plain: true },
+    },
+    {
+      path: '/change-password',
+      name: 'change-password',
+      component: () => import('@/views/ChangePasswordView.vue'),
+      meta: { title: '修改密码', plain: true },
+    },
     {
       path: '/watchlist',
       name: 'watchlist',
@@ -40,9 +54,36 @@ const router = createRouter({
       component: () => import('@/views/RankingView.vue'),
       meta: { title: '市场异动', subtitle: '全市场 5 分钟涨速榜' },
     },
+    {
+      path: '/admin/users',
+      name: 'admin-users',
+      component: () => import('@/views/AdminUsersView.vue'),
+      meta: { title: '用户管理', subtitle: '管理员创建账号 / 禁用 / 重置密码', requiresAdmin: true },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/watchlist' },
   ],
   scrollBehavior: () => ({ top: 0 }),
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  await auth.bootstrap()
+  const isPublic = to.meta.public === true
+
+  if (isPublic && auth.isAuthenticated) {
+    return auth.mustChangePassword ? { name: 'change-password' } : { name: 'watchlist' }
+  }
+  if (!isPublic && !auth.isAuthenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (auth.isAuthenticated && auth.mustChangePassword && to.name !== 'change-password') {
+    return { name: 'change-password' }
+  }
+  if (to.meta.requiresAdmin && !auth.isAdmin) {
+    useUiStore().notify('需要管理员权限', 'warning')
+    return { name: 'watchlist' }
+  }
+  return true
 })
 
 export default router

@@ -52,7 +52,7 @@ watch(
   (snap) => {
     const codes = snap ? snap.limit_up.map((s) => s.code) : []
     quotes.setDemand('auction', codes)
-    if (codes.length) void quotes.poll()
+    if (codes.length) quotes.requestPoll()
   },
   { immediate: true },
 )
@@ -127,7 +127,7 @@ function priceTone(row: AuctionRow): string {
 async function refresh() {
   const latest = ladder.historyDates[0] || ladder.snapshot?.qdate
   if (latest) await ladder.loadPrevious(latest)
-  await quotes.poll()
+  quotes.requestPoll(true)
   ui.notify('竞价数据已刷新', 'success', 1500)
 }
 

@@ -1,7 +1,8 @@
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
+import { ensureLogin } from './login-helper.mjs'
 
-const BASE = 'http://127.0.0.1:8000'
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:8000'
 const OUT = '../shots'
 mkdirSync(OUT, { recursive: true })
 
@@ -20,9 +21,13 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
 const errors = []
 page.on('console', (msg) => {
-  if (msg.type() === 'error') errors.push(`console: ${msg.text()}`)
+  if (msg.type() === 'error' && !msg.text().includes('Failed to load resource')) {
+    errors.push(`console: ${msg.text()}`)
+  }
 })
 page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`))
+
+await ensureLogin(page, BASE)
 
 async function wait(ms) {
   await page.waitForTimeout(ms)

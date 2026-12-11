@@ -31,7 +31,7 @@ watch(
   (snap) => {
     const codes = snap ? [...snap.limit_up, ...snap.broken].map((s) => s.code) : []
     quotes.setDemand('ladder', codes)
-    if (codes.length) void quotes.poll()
+    if (codes.length) quotes.requestPoll()
   },
   { immediate: true },
 )

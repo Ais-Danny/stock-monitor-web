@@ -8,6 +8,7 @@ import BaseChart from './BaseChart.vue'
 import OrderBook from './OrderBook.vue'
 import TradeTape from './TradeTape.vue'
 import { usePolling } from '@/composables/usePolling'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useQuotesStore } from '@/stores/quotes'
 import { useUiStore } from '@/stores/ui'
 import { buildKlineOption, buildMinuteOption } from '@/utils/charts'
@@ -44,7 +45,9 @@ const TABS: { key: TabKey; label: string; icon: string }[] = [
 
 const tab = ref<TabKey>('minute')
 const zoom = ref(240)
-const mobileSideOpen = ref(false)
+const isMobile = useMediaQuery('(max-width: 860px)')
+// 手机端默认展开，打开详情即可同时看到 K 线、五档盘口与最近成交
+const mobileSideOpen = ref(isMobile.value)
 
 const quote = computed(() => quotes.map[fullCode] ?? null)
 const prevClose = computed(() => quote.value?.prev_close ?? 0)
@@ -87,13 +90,12 @@ const trades = ref<Trade[]>([])
 
 const { refresh: refreshLive, error: liveError } = usePolling(
   async () => {
-    if (tab.value !== 'minute') return
     const [minuteRes, tradeRes] = await Promise.all([
-      api.fetchMinute(fullCode),
+      tab.value === 'minute' ? api.fetchMinute(fullCode) : Promise.resolve(null),
       api.fetchTrades(fullCode, 12),
     ])
-    if (minuteRes.points.length) minutePoints.value = minuteRes.points
-    minuteLoaded.value = true
+    if (minuteRes?.points.length) minutePoints.value = minuteRes.points
+    if (minuteRes) minuteLoaded.value = true
     if (tradeRes.trades !== null) trades.value = tradeRes.trades
   },
   () => effectiveInterval(3000),
@@ -218,7 +220,6 @@ function refreshCurrent() {
 function switchTab(next: TabKey) {
   if (next === tab.value) return
   tab.value = next
-  if (next !== 'minute') mobileSideOpen.value = false
 }
 
 const eastmoneyUrl = computed(() => `https://quote.eastmoney.com/${fullCode}.html`)
@@ -227,16 +228,11 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') ui.closeDetail()
 }
 
-onMounted(async () => {
+onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   document.body.style.overflow = 'hidden'
   quotes.setDemand(`detail:${fullCode}`, [fullCode])
-  try {
-    const res = await api.fetchQuotes([fullCode])
-    quotes.merge(res.quotes)
-  } catch {
-    // 全局行情轮询会继续补齐
-  }
+  quotes.requestPoll()
 })
 
 onBeforeUnmount(() => {
@@ -316,13 +312,13 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <button
-              v-if="tab === 'minute' && hasBook"
+              v-if="hasBook"
               class="btn btn-sm mobile-only"
               :class="{ 'btn-primary': mobileSideOpen }"
               @click="mobileSideOpen = !mobileSideOpen"
             >
               <AppIcon name="layers" :size="13" />
-              {{ mobileSideOpen ? '收起盘口' : '盘口' }}
+              {{ mobileSideOpen ? '收起盘口' : '盘口 · 成交' }}
             </button>
             <span class="muted refresh-hint">
               {{ tab === 'minute' ? '盘中 3 秒刷新分时与逐笔' : '滚轮缩放 · 拖动平移' }}
@@ -354,7 +350,7 @@ onBeforeUnmount(() => {
             <div v-else class="chart-hint">MA5 白 · MA10 金 · MA20 粉</div>
           </div>
 
-          <aside v-if="tab === 'minute' && hasBook" class="detail-side">
+          <aside v-if="hasBook" class="detail-side">
             <OrderBook :quote="quote" />
             <TradeTape :trades="trades" :prev-close="prevClose" />
           </aside>
@@ -707,20 +703,93 @@ onBeforeUnmount(() => {
   }
   .detail-dialog.mobile-side-open .detail-body {
     flex-direction: column;
+    gap: 8px;
     overflow-y: auto;
+    overflow-x: hidden;
   }
+  /* 手机展开时：上方 K 线，下方盘口与最近成交左右并排，一屏可见 */
   .detail-dialog.mobile-side-open .chart-panel {
-    flex: 1 1 auto;
-    min-height: 200px;
+    flex: 0 0 24vh;
+    min-height: 180px;
   }
   .detail-dialog.mobile-side-open .detail-side {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
     width: 100%;
     flex: 0 0 auto;
-    max-height: 40vh;
-    overflow-y: auto;
-    margin-top: 8px;
+    min-height: auto;
+    max-height: none;
+    overflow: visible;
+    margin-top: 0;
+  }
+  .detail-dialog.mobile-side-open .orderbook,
+  .detail-dialog.mobile-side-open .trades {
+    min-width: 0;
+    min-height: 0;
+  }
+  /* 半屏宽度下的紧凑盘口：隐藏手数列 */
+  .detail-dialog.mobile-side-open .detail-side :deep(.ob-head) {
+    padding: 8px;
+    font-size: 11px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.ob-meta) {
+    font-size: 9.5px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.levels) {
+    padding: 3px 0;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.level-row) {
+    grid-template-columns: 26px minmax(0, 1fr) 42px;
+    gap: 2px;
+    height: 21px;
+    padding: 0 6px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.level-volume) {
+    display: none;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.side-label) {
+    font-size: 9.5px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.level-price) {
+    font-size: 10.5px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.level-amount) {
+    font-size: 9.5px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.ob-sep) {
+    margin: 3px 6px;
+    padding: 2px 0;
+    font-size: 9.5px;
+  }
+  /* 半屏宽度下的紧凑成交 */
+  .detail-dialog.mobile-side-open .detail-side :deep(.trades-head) {
+    padding: 8px;
+    font-size: 11px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trades-head .muted) {
+    display: none;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-list) {
+    padding: 3px 4px 4px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-row) {
+    grid-template-columns: 40px 12px minmax(0, 1fr) 42px;
+    gap: 2px;
+    height: 21px;
+    padding: 0 4px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-time) {
+    font-size: 9px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-side) {
+    font-size: 9px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-price) {
+    font-size: 10px;
+  }
+  .detail-dialog.mobile-side-open .detail-side :deep(.trade-amount) {
+    font-size: 9px;
   }
 }
 

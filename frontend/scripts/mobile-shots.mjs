@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
+import { ensureLogin } from './login-helper.mjs'
 
-const BASE = 'http://127.0.0.1:8000'
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:8000'
 const executablePath =
   process.env.CHROME_PATH ||
   (process.platform === 'win32'
@@ -24,9 +25,25 @@ const context = await browser.newContext({
 const page = await context.newPage()
 const errors = []
 page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text())
+  if (m.type() === 'error' && !m.text().includes('Failed to load resource')) errors.push(m.text())
 })
 page.on('pageerror', (e) => errors.push(e.message))
+
+await ensureLogin(page, BASE)
+
+async function pageConfig(page) {
+  return page.evaluate(async () => (await fetch('/api/config')).json())
+}
+
+async function pageReorder(page, codes) {
+  await page.evaluate(async (codes) => {
+    await fetch('/api/config/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codes }),
+    })
+  }, codes)
+}
 
 async function go(route, wait = 5000) {
   await page.goto(`${BASE}/#/${route}`, { waitUntil: 'domcontentloaded' })
@@ -41,7 +58,7 @@ async function go(route, wait = 5000) {
 
 await go('watchlist', 6500)
 
-const cfgBefore = await (await fetch(`${BASE}/api/config`)).json()
+const cfgBefore = await pageConfig(page)
 const card = page.locator('.swipe-card').first()
 await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
 await page.waitForTimeout(500)
@@ -58,7 +75,7 @@ if (box) {
   await page.screenshot({ path: '../shots/mobile-watchlist-drag.png' })
   await page.mouse.up()
   await page.waitForTimeout(1500)
-  const cfgAfterDrag = await (await fetch(`${BASE}/api/config`)).json()
+  const cfgAfterDrag = await pageConfig(page)
   console.log(
     'long-press reorder changed:',
     JSON.stringify(cfgBefore.stock_list) !== JSON.stringify(cfgAfterDrag.stock_list),
@@ -66,11 +83,7 @@ if (box) {
 }
 
 // 还原顺序并重载页面
-await fetch(`${BASE}/api/config/reorder`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ codes: cfgBefore.stock_list }),
-})
+await pageReorder(page, cfgBefore.stock_list)
 await page.reload({ waitUntil: 'domcontentloaded' })
 await page.waitForTimeout(5500)
 
@@ -95,13 +108,9 @@ if (box) {
   page.once('dialog', (dialog) => dialog.accept())
   await page.locator('.swipe-item').first().locator('.swipe-delete.right').click()
   await page.waitForTimeout(1500)
-  const cfgAfterDelete = await (await fetch(`${BASE}/api/config`)).json()
+  const cfgAfterDelete = await pageConfig(page)
   console.log('swipe delete removed:', cfgAfterDelete.stock_list.length < cfgBefore.stock_list.length)
-  await fetch(`${BASE}/api/config/reorder`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ codes: cfgBefore.stock_list }),
-  })
+  await pageReorder(page, cfgBefore.stock_list)
 }
 
 await go('ladder', 6500)
@@ -115,8 +124,14 @@ if (await row.count()) {
   await page.screenshot({ path: '../shots/mobile-detail.png' })
   const sideBtn = page.locator('.tab-tools .mobile-only')
   if (await sideBtn.count()) {
-    await sideBtn.tap()
-    await page.waitForTimeout(1200)
+    // 手机端默认展开盘口；若被收起则重新展开后再截图
+    const open = await page
+      .locator('.detail-dialog')
+      .evaluate((el) => el.classList.contains('mobile-side-open'))
+    if (!open) {
+      await sideBtn.tap()
+      await page.waitForTimeout(800)
+    }
     await page.screenshot({ path: '../shots/mobile-detail-side.png' })
   }
   await page.locator('.tab-btn').nth(1).tap()
