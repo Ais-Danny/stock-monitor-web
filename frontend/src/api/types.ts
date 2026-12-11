@@ -188,5 +188,21 @@ export interface QuotesResponse {
   missing?: string[]
 }
 
+export interface ThsSyncResult {
+  codes: string[]
+  count: number
+  skipped: number
+  cached: boolean
+}
+
+export interface WatchlistImportResult {
+  config: AppConfig
+  mode: 'append' | 'replace'
+  imported: number
+  skipped: number
+  invalid: number
+  total: number
+}
+
 export type SortKey = 'default' | 'pct_desc' | 'volr_desc' | 'dist_asc'
 export type KlinePeriod = 'day' | 'min1' | 'min5'

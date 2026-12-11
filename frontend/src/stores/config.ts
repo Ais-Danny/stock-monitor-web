@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import * as api from '@/api/client'
-import type { AppConfig, SortKey } from '@/api/types'
+import type { AppConfig, SortKey, WatchlistImportResult } from '@/api/types'
 
 export const useConfigStore = defineStore('config', {
   state: () => ({
@@ -58,6 +58,14 @@ export const useConfigStore = defineStore('config', {
         this.stockList = previous
         throw e
       }
+    },
+    async importCodes(
+      codes: string[],
+      mode: 'append' | 'replace',
+    ): Promise<WatchlistImportResult> {
+      const res = await api.importWatchlist(codes, mode)
+      this.apply(res.config)
+      return res
     },
     async setInterval(ms: number) {
       this.intervalMs = ms

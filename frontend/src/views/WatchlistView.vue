@@ -4,6 +4,7 @@ import QuoteTable from '@/components/QuoteTable.vue'
 import WatchMobileList from '@/components/WatchMobileList.vue'
 import StatTile from '@/components/StatTile.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import ImportWatchlistDialog from '@/components/ImportWatchlistDialog.vue'
 import { usePolling } from '@/composables/usePolling'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useConfigStore } from '@/stores/config'
@@ -23,6 +24,11 @@ const manage = ref(false)
 const sortKey = ref<WatchSortKey>('default')
 const sortDir = ref<'asc' | 'desc'>('desc')
 const isMobile = useMediaQuery('(max-width: 720px)')
+const showImport = ref(false)
+
+function onImported() {
+  quotes.requestPoll(true)
+}
 
 const INDEX_CODES = new Set(['sh000001', 'sz399001', 'sz399006', 'sh000688'])
 const auth = useAuthStore()
@@ -355,6 +361,10 @@ function exportCsv() {
             <AppIcon name="plus" :size="14" />
             添加自选
           </button>
+          <button class="btn btn-sm" @click="showImport = true">
+            <AppIcon name="upload" :size="14" />
+            导入
+          </button>
           <button class="btn btn-sm" @click="exportCsv">
             <AppIcon name="download" :size="14" />
             <span class="desktop-only">导出</span>
@@ -394,6 +404,12 @@ function exportCsv() {
         />
       </template>
     </section>
+
+    <ImportWatchlistDialog
+      v-if="showImport"
+      @close="showImport = false"
+      @imported="onImported"
+    />
   </div>
 </template>
 

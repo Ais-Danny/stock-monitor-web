@@ -16,6 +16,8 @@
 - **股票搜索**：按名称/代码搜索 A 股，加入自选或直接查看详情。
 - **多用户与登录**：管理员创建账号（可选普通用户 / 管理员），每用户独立自选；首次管理员 `admin / admin` 登录后强制改密；
   管理员可新增、禁用、启用、重置密码、调整角色。
+- **导入同花顺自选**：自选页「导入」支持同花顺账号同步「我的自选」，也支持粘贴代码；
+  预览后选择追加或覆盖。同花顺密码不保存，登录 Cookie 仅在服务端内存缓存 24 小时。
 - **共享行情缓存**：服务端按活跃用户自选并集统一刷新行情，客户端只读缓存；分时/逐笔/K线/
   涨速榜/搜索也共享 TTL 缓存，多客户端不会按人数放大上游请求。
 - **移动端**：自选改为卡片列表，**长按上下拖动排序、左右滑动露出删除按钮**；详情页可展开盘口/成交；全站响应式布局。
@@ -39,6 +41,10 @@
 | 用户管理 | 新增用户（选择角色） |
 | --- | --- |
 | ![用户管理](shots/admin-users.png) | ![新增用户](shots/admin-create-user.png) |
+
+| 导入自选（同花顺账号） | 粘贴代码导入 |
+| --- | --- |
+| ![导入自选](shots/import-watchlist.png) | ![粘贴导入](shots/import-watchlist-paste.png) |
 
 ## 移动端
 
@@ -74,7 +80,7 @@ Windows 防火墙需要允许 Python（或 8000 端口）入站。
 
 | 层 | 技术 |
 |---|---|
-| 后端 | Python 3.13 · FastAPI · Uvicorn · requests · SQLAlchemy 2 · Alembic · pwdlib/Argon2 |
+| 后端 | Python 3.13 · FastAPI · Uvicorn · requests · SQLAlchemy 2 · Alembic · pwdlib/Argon2 · cryptography |
 | 前端 | Vue 3（组合式 API）· TypeScript · Vite 6 · Pinia · Vue Router · ECharts 5 |
 | 数据 | 腾讯行情 / 腾讯分时 / 腾讯逐笔 / 新浪 K 线 / 东方财富涨停池、炸板池、涨速榜、搜索 |
 | 存储 | SQLite（`data/stockmonitor.db`，可切 MySQL）· `cache/zt_YYYYMMDD.json` 梯队日缓存 |
@@ -151,6 +157,55 @@ curl http://127.0.0.1:18080/api/health
 - 单元默认 `User=root`；若改用普通用户，请同步调整目录写权限。
 - 多 worker 会让进程内 Quote Hub 与 TTL 缓存分裂，必须保持 `--workers 1`；横向扩展需 Redis/独立 Hub。
 
+### Docker 部署
+
+仓库根目录提供 `Dockerfile`、`docker-compose.yml` 与 `.dockerignore`。
+镜像采用多阶段构建：Node 阶段构建前端，Python 阶段运行后端，无需在宿主机安装
+Python / Node。
+
+前置：Docker 24+、Docker Compose v2。
+
+```bash
+# 建好持久化目录（Docker 也会自动创建，但提前建可避免权限问题）
+mkdir -p data cache export
+
+# 构建并后台启动，默认监听宿主机 18080
+docker compose up -d --build
+
+# 查看状态与日志
+docker compose ps
+docker compose logs -f --tail=100
+
+# 健康检查
+curl http://127.0.0.1:18080/api/health
+```
+
+如果服务器访问 Docker Hub 受限，可通过构建参数改用镜像站（示例为 DaoCloud）：
+
+```bash
+NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine \
+PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.13-slim \
+docker compose up -d --build
+```
+
+首次启动会自动执行 `alembic upgrade head` 并创建初始管理员 `admin / admin`，
+登录后强制修改密码。
+
+- **端口**：`SM_PORT=18081 docker compose up -d` 可改宿主机端口；容器内始终是 18080。
+- **数据持久化**：`./data`（SQLite）、`./cache`（梯队日缓存）、`./export` 会挂载到容器；
+  备份时停止容器后复制这三个目录即可：
+  `docker compose stop && tar -czf backup.tar.gz data cache export config.json && docker compose start`。
+- **旧配置导入**：如需把旧 `config.json` 导入初始管理员，确保项目根目录存在该文件后，
+  取消 `docker-compose.yml` 中 `./config.json:/app/config.json:ro` 的注释再启动；
+  仅在数据库还没有用户时生效。
+- **更新**：`git pull && docker compose up -d --build`；数据目录不受影响。
+- **停止**：`docker compose down`（保留数据）；`docker compose down -v` 会删除数据卷（本项目使用绑定目录，不会删除宿主机目录）。
+- **HTTPS 反向代理**：Nginx/Caddy 终止 TLS 后，把 `COOKIE_SECURE` 改为 `"1"` 并重启容器。
+- **单 worker**：容器 `CMD` 固定 `--workers 1`，不要改成多 worker；进程内 Quote Hub 与
+  TTL 缓存需要单进程，横向扩展需 Redis/独立 Hub。
+- **同花顺导入**：容器需要能访问 `auth.10jqka.com.cn`、`upass.10jqka.com.cn`、
+  `t.10jqka.com.cn`。
+
 ### 开发模式
 
 ```bash
@@ -193,7 +248,8 @@ backend/
     ├── chart_service.py       分时（腾讯 proxy 主源 + 东财备源）
     ├── trade_service.py       最近成交（腾讯逐笔主源 + 东财备源）
     ├── ranking_service.py     全市场涨速榜
-    └── search_service.py      股票搜索（curl 主路径）
+    ├── search_service.py      股票搜索（curl 主路径）
+    └── ths_service.py         同花顺账号登录与「我的自选」同步
 migrations/                    Alembic 迁移
 tests/                         后端 pytest（认证/隔离/Hub/缓存）
 frontend/
@@ -236,6 +292,8 @@ deploy/stockmonitorweb.service Linux systemd 示例（/opt/stockmonitorweb，180
 | POST | `/api/config/add` | 添加自选 |
 | POST | `/api/config/remove` | 删除自选 |
 | POST | `/api/config/reorder` | 调整顺序 |
+| POST | `/api/config/import/ths` | 同花顺账号同步「我的自选」 |
+| POST | `/api/config/import` | 批量导入代码（追加 / 覆盖） |
 | GET | `/api/quotes?codes=...&force=` | 共享行情缓存（自选与指数自动包含，codes 为梯队/详情额外代码） |
 | GET | `/api/indices` | 四大指数缓存 |
 | GET | `/api/search?q=` | 股票搜索（共享 TTL 缓存） |
@@ -262,6 +320,18 @@ deploy/stockmonitorweb.service Linux systemd 示例（/opt/stockmonitorweb，180
 - 管理员可新增、禁用/启用、重置密码，并可在用户列表中「设为管理员 / 设为普通用户」；
   禁用或重置会立即回收该用户的会话。
 - 前端有 `/login`、`/change-password`、`/admin/users` 路由与全局 401 处理。
+
+### 导入同花顺自选
+
+- 自选页点击「导入」，可选择「同花顺账号」或「粘贴代码」。
+- 同花顺账号同步调用其移动端登录与「我的自选」接口（`auth.10jqka.com.cn` /
+  `upass.10jqka.com.cn` / `t.10jqka.com.cn`），拉取当前账号的自选代码；
+  自定义分组暂不支持。
+- 同花顺密码只用于当次登录，不写入数据库、不记录日志；登录 Cookie 仅在服务端内存缓存
+  24 小时，服务重启后需重新登录。同步接口有频率限制。
+- 同花顺接口非官方公开接口，可能变更或触发验证码/风控；失败时可切换到「粘贴代码」，
+  支持 `600519`、`sh600519`、`600519.SH`、`600519.SS`，逗号/空格/换行分隔。
+- 导入前可预览代码数量与列表，并选择「追加到现有自选」或「覆盖现有自选」。
 
 ### 数据库（SQLite → MySQL）
 

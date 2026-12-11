@@ -1,0 +1,40 @@
+name: stockmonitorweb
+
+services:
+  stockmonitorweb:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.13-slim}
+    image: stockmonitorweb:1.0.0
+    container_name: stockmonitorweb
+    restart: unless-stopped
+    ports:
+      - "${SM_PORT:-18080}:18080"
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_URL: sqlite:////app/data/stockmonitor.db
+      COOKIE_SECURE: "0"
+      SESSION_TTL_DAYS: "7"
+      QUOTE_HUB_ENABLED: "1"
+      INIT_ADMIN_USERNAME: admin
+      INIT_ADMIN_PASSWORD: admin
+    volumes:
+      - ./data:/app/data
+      - ./cache:/app/cache
+      - ./export:/app/export
+      # 如需导入旧 config.json：先确保项目根目录存在该文件，再取消下一行注释
+      # - ./config.json:/app/config.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

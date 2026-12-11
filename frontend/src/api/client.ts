@@ -10,8 +10,10 @@ import type {
   QuotesResponse,
   RankingRow,
   SearchResult,
+  ThsSyncResult,
   Trade,
   TrendPoint,
+  WatchlistImportResult,
   ZtSnapshot,
 } from './types'
 
@@ -196,6 +198,19 @@ export const reorderStocks = (codes: string[]) =>
   request<AppConfig>('/api/config/reorder', {
     method: 'POST',
     body: JSON.stringify({ codes }),
+  })
+
+export const syncThsWatchlist = (payload: { username?: string; password?: string }) =>
+  request<ThsSyncResult>('/api/config/import/ths', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    timeoutMs: 45000,
+  })
+
+export const importWatchlist = (codes: string[], mode: 'append' | 'replace') =>
+  request<WatchlistImportResult>('/api/config/import', {
+    method: 'POST',
+    body: JSON.stringify({ codes, mode }),
   })
 
 // ── 行情 ──
