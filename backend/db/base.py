@@ -37,7 +37,11 @@ class Database:
                     cursor.close()
 
         else:
-            self.engine = create_engine(url, pool_pre_ping=True)
+            self.engine = create_engine(
+                url,
+                pool_pre_ping=True,
+                pool_recycle=3600,
+            )
 
         self.SessionLocal = sessionmaker(
             bind=self.engine,

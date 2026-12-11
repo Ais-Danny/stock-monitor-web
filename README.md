@@ -83,7 +83,7 @@ Windows 防火墙需要允许 Python（或 8000 端口）入站。
 | 后端 | Python 3.13 · FastAPI · Uvicorn · requests · SQLAlchemy 2 · Alembic · pwdlib/Argon2 · cryptography |
 | 前端 | Vue 3（组合式 API）· TypeScript · Vite 6 · Pinia · Vue Router · ECharts 5 |
 | 数据 | 腾讯行情 / 腾讯分时 / 腾讯逐笔 / 新浪 K 线 / 东方财富涨停池、炸板池、涨速榜、搜索 |
-| 存储 | SQLite（`data/stockmonitor.db`，可切 MySQL）· `cache/zt_YYYYMMDD.json` 梯队日缓存 |
+| 存储 | Docker 默认 MySQL 8（命名卷）· 本地/测试 SQLite（`data/stockmonitor.db`）· `cache/zt_YYYYMMDD.json` 梯队日缓存 |
 
 平台支持 Windows / Linux / macOS。后端与前端均为跨平台实现，只有一键启动脚本区分
 `.bat` 与 `.sh`；A 股缓存日期、15:05 终结判断、交易时段与顶栏时钟统一按北京时间。
@@ -157,49 +157,67 @@ curl http://127.0.0.1:18080/api/health
 - 单元默认 `User=root`；若改用普通用户，请同步调整目录写权限。
 - 多 worker 会让进程内 Quote Hub 与 TTL 缓存分裂，必须保持 `--workers 1`；横向扩展需 Redis/独立 Hub。
 
-### Docker 部署
+### Docker 部署（默认 MySQL）
 
-仓库根目录提供 `Dockerfile`、`docker-compose.yml` 与 `.dockerignore`。
-镜像采用多阶段构建：Node 阶段构建前端，Python 阶段运行后端，无需在宿主机安装
-Python / Node。
+仓库根目录提供 `Dockerfile`、`docker-compose.yml`、`.dockerignore` 与
+`deploy/docker.env.example`。Docker Compose 默认启动 **MySQL 8 + 应用**，
+本地开发 / pytest 仍使用 SQLite。
 
 前置：Docker 24+、Docker Compose v2。
 
 ```bash
-# 建好持久化目录（Docker 也会自动创建，但提前建可避免权限问题）
+# 1. 准备环境变量（.env 已被 gitignore，不要提交）
+cp deploy/docker.env.example .env
+# 编辑 .env，至少填入 MySQL 密码；可用 openssl rand -hex 24 生成
+chmod 600 .env
+
+# 2. 建好持久化目录
 mkdir -p data cache export
 
-# 构建并后台启动，默认监听宿主机 18080
+# 3. 构建并启动（MySQL 健康后应用才启动）
 docker compose up -d --build
 
-# 查看状态与日志
 docker compose ps
-docker compose logs -f --tail=100
-
-# 健康检查
 curl http://127.0.0.1:18080/api/health
+docker compose logs -f --tail=100
 ```
 
-如果服务器访问 Docker Hub 受限，可通过构建参数改用镜像站（示例为 DaoCloud）：
+`deploy/docker.env.example` 默认使用 DaoCloud 镜像站：
 
-```bash
-NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine \
-PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.13-slim \
-docker compose up -d --build
+```env
+NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine
+PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.13-slim
+MYSQL_IMAGE=docker.m.daocloud.io/library/mysql:8.0
 ```
 
 首次启动会自动执行 `alembic upgrade head` 并创建初始管理员 `admin / admin`，
 登录后强制修改密码。
 
-- **端口**：`SM_PORT=18081 docker compose up -d` 可改宿主机端口；容器内始终是 18080。
-- **数据持久化**：`./data`（SQLite）、`./cache`（梯队日缓存）、`./export` 会挂载到容器；
-  备份时停止容器后复制这三个目录即可：
-  `docker compose stop && tar -czf backup.tar.gz data cache export config.json && docker compose start`。
+- **MySQL 持久化**：使用命名卷 `mysql_data`；`docker compose down` 保留数据，
+  `docker compose down -v` 会删除数据库卷。
+- **应用目录**：`./cache`（梯队日缓存）、`./export` 挂载到容器；`./data` 用于放置
+  待迁移的 SQLite 文件或备份，不再作为 Docker 的数据库目录。
+- **从旧 SQLite 迁移**：
+  ```bash
+  # 将旧库放到 ./data/legacy.db（建议先停止旧服务，或用 SQLite .backup）
+  docker compose up -d mysql
+  docker compose run --rm app \
+    python -m backend.scripts.migrate_sqlite_to_mysql \
+    --source /app/data/legacy.db
+  docker compose up -d
+  ```
+  迁移会保留用户 ID、密码哈希、自选顺序和登录会话；如果目标库已启动过应用并
+  创建了初始管理员，加 `--replace` 清空业务表后重新导入。
+- **MySQL 备份**：
+  ```bash
+  docker compose exec -T mysql sh -c \
+    'exec mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' \
+    > backup.sql
+  ```
 - **旧配置导入**：如需把旧 `config.json` 导入初始管理员，确保项目根目录存在该文件后，
   取消 `docker-compose.yml` 中 `./config.json:/app/config.json:ro` 的注释再启动；
   仅在数据库还没有用户时生效。
-- **更新**：`git pull && docker compose up -d --build`；数据目录不受影响。
-- **停止**：`docker compose down`（保留数据）；`docker compose down -v` 会删除数据卷（本项目使用绑定目录，不会删除宿主机目录）。
+- **更新**：`git pull && docker compose up -d --build`；MySQL 卷与应用目录不受影响。
 - **HTTPS 反向代理**：Nginx/Caddy 终止 TLS 后，把 `COOKIE_SECURE` 改为 `"1"` 并重启容器。
 - **单 worker**：容器 `CMD` 固定 `--workers 1`，不要改成多 worker；进程内 Quote Hub 与
   TTL 缓存需要单进程，横向扩展需 Redis/独立 Hub。
@@ -239,6 +257,7 @@ backend/
 ├── auth/                     密码哈希 / Cookie 会话 / 限流 / 认证依赖
 ├── api/                      auth / admin / config / market / charts / zt 路由
 ├── scripts/bootstrap.py       初始管理员与旧 config.json 导入
+├── scripts/migrate_sqlite_to_mysql.py  SQLite → MySQL 数据迁移
 └── services/
     ├── quote_hub.py           活跃用户自选并集 + 指数 + 临时需求的共享行情 Hub
     ├── cache.py               有界 TTL 缓存 + 按键单飞
@@ -265,11 +284,15 @@ frontend/
 ├── scripts/e2e-auth.mjs      双用户登录/改密/管理/隔离验收
 └── public/favicon.svg
 cache/                        历史梯队快照（运行时生成；本地已预置 27 个交易日，已 gitignore）
-data/                         SQLite 数据库（运行时生成，已 gitignore）
+data/                         本地 SQLite 数据库 / Docker 迁移用 legacy.db（已 gitignore）
 config.json                   旧自选配置（仅首次迁移导入，已 gitignore）
 shots/                        验收截图
 CHANGELOG.md                  版本日志（当前版本号保持 1.0.0）
-deploy/stockmonitorweb.service Linux systemd 示例（/opt/stockmonitorweb，18080）
+Dockerfile                    多阶段构建（Node 前端 + Python 运行时）
+docker-compose.yml            Docker 默认 MySQL + 应用
+deploy/docker-entrypoint.sh   容器入口：Alembic 重试 + 降权运行
+deploy/docker.env.example     Docker 环境变量示例（复制为 .env）
+deploy/stockmonitorweb.service Linux systemd 示例（本地/测试 SQLite，18080）
 ```
 
 ## API 一览
@@ -333,12 +356,19 @@ deploy/stockmonitorweb.service Linux systemd 示例（/opt/stockmonitorweb，180
   支持 `600519`、`sh600519`、`600519.SH`、`600519.SS`，逗号/空格/换行分隔。
 - 导入前可预览代码数量与列表，并选择「追加到现有自选」或「覆盖现有自选」。
 
-### 数据库（SQLite → MySQL）
+### 数据库（Docker 默认 MySQL）
 
-- SQLAlchemy 2.0 + Alembic；默认 `DATABASE_URL=sqlite:///./data/stockmonitor.db`。
-- 切换 MySQL：安装 `pymysql`，设置 `DATABASE_URL=mysql+pymysql://user:pass@host/db`，
-  对空库执行 `alembic upgrade head`，业务代码无需修改。
-- SQLite 启用 WAL、`busy_timeout=15s`；启动脚本/服务单元自动执行迁移。
+- Docker Compose 默认启动 MySQL 8，`DATABASE_URL` 形如
+  `mysql+pymysql://user:pass@mysql:3306/stockmonitor?charset=utf8mb4`；
+  `requirements.txt` 已包含 `pymysql`。
+- 本地开发与 pytest 继续使用 SQLite（`DATABASE_URL=sqlite:///./data/stockmonitor.db`），
+  不依赖 MySQL。
+- MySQL 连接启用 `pool_pre_ping`、`pool_recycle=3600`；字符集固定 `utf8mb4`。
+- 从旧 SQLite 迁移使用
+  `python -m backend.scripts.migrate_sqlite_to_mysql --source /app/data/legacy.db`，
+  保留用户 ID、密码哈希、自选顺序和登录会话。
+- 对空库执行 `alembic upgrade head` 即可建表；Docker 入口脚本会自动执行迁移。
+- SQLite 启用 WAL、`busy_timeout=15s`；systemd / 本地启动脚本自动执行迁移。
 
 ### 服务端 Quote Hub 与共享缓存
 

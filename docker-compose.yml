@@ -1,6 +1,39 @@
 name: stockmonitorweb
 
 services:
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.0}
+    container_name: stockmonitorweb-mysql
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-stockmonitor}
+      MYSQL_USER: ${MYSQL_USER:-stockmonitor}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 设置 MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 设置 MYSQL_ROOT_PASSWORD}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   stockmonitorweb:
     build:
       context: .
@@ -11,11 +44,14 @@ services:
     image: stockmonitorweb:1.0.0
     container_name: stockmonitorweb
     restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
     ports:
       - "${SM_PORT:-18080}:18080"
     environment:
       TZ: Asia/Shanghai
-      DATABASE_URL: sqlite:////app/data/stockmonitor.db
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-stockmonitor}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-stockmonitor}?charset=utf8mb4
       COOKIE_SECURE: "0"
       SESSION_TTL_DAYS: "7"
       QUOTE_HUB_ENABLED: "1"
@@ -38,3 +74,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  mysql_data:

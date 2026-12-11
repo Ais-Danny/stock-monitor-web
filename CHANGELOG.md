@@ -34,6 +34,16 @@
 - 同花顺接口为非官方公开接口，可能触发验证码/风控；失败时可使用粘贴导入兜底，
   暂不支持同花顺自定义分组。
 
+### MySQL 与 Docker
+
+- Docker Compose 默认启动 MySQL 8 + 应用，MySQL 使用命名卷持久化；
+  本地开发与 pytest 仍使用 SQLite。
+- 新增 `backend/scripts/migrate_sqlite_to_mysql.py`，按外键顺序迁移用户、偏好、自选和
+  登录会话，保留 ID、密码哈希与自选顺序。
+- 新增 `pymysql` 依赖；MySQL 连接启用 `pool_pre_ping` / `pool_recycle`，字符集
+  `utf8mb4`；Docker 入口对 Alembic 增加数据库就绪重试。
+- 新增 `deploy/docker.env.example`，镜像站、MySQL 账号密码通过本地 `.env` 配置。
+
 ### 其他
 
 - K 线、五档盘口、最近成交同页展示：桌面端在分时 / 日K / 1分 / 5分任意周期右侧常驻盘口与成交；
