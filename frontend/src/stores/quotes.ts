@@ -95,14 +95,49 @@ export const useQuotesStore = defineStore('quotes', {
     },
     merge(quotes: Quote[]) {
       for (const quote of quotes) {
-        this.map[quote.prefixed] = quote
         const key = quote.prefixed
         const stamp = quote.quote_time || ''
+        const prev = this.map[key]
+        // 同一快照且价格相关字段未变时保留旧对象，避免无谓的响应式更新与重渲染
+        if (
+          prev &&
+          prev.quote_time === quote.quote_time &&
+          prev.now === quote.now &&
+          prev.change === quote.change &&
+          prev.change_percent === quote.change_percent &&
+          prev.volume === quote.volume &&
+          prev.amount === quote.amount &&
+          prev.turnover_rate === quote.turnover_rate &&
+          prev.volume_ratio === quote.volume_ratio &&
+          prev.pct_to_limit_up === quote.pct_to_limit_up &&
+          prev.is_limit_up === quote.is_limit_up &&
+          prev.is_limit_down === quote.is_limit_down &&
+          prev.high === quote.high &&
+          prev.low === quote.low &&
+          prev.avg_price === quote.avg_price &&
+          prev.amplitude === quote.amplitude &&
+          prev.bid1 === quote.bid1 &&
+          prev.bid1_volume === quote.bid1_volume &&
+          prev.seal_amount === quote.seal_amount &&
+          prev.bids.length === quote.bids.length &&
+          prev.asks.length === quote.asks.length &&
+          prev.bids[0]?.price === quote.bids[0]?.price &&
+          prev.bids[0]?.volume === quote.bids[0]?.volume &&
+          prev.asks[0]?.price === quote.asks[0]?.price &&
+          prev.asks[0]?.volume === quote.asks[0]?.volume
+        ) {
+          continue
+        }
+        this.map[key] = quote
         if (stamp && this.lastQuoteTime[key] === stamp) continue
         if (stamp) this.lastQuoteTime[key] = stamp
         const series = this.history[key] ?? (this.history[key] = [])
         series.push(quote.now)
-        if (series.length > HISTORY_CAP) series.splice(0, series.length - HISTORY_CAP)
+        if (series.length > HISTORY_CAP) {
+          const excess = series.length - HISTORY_CAP
+          series.copyWithin(0, excess)
+          series.length = HISTORY_CAP
+        }
       }
     },
     async poll(force = false) {
@@ -113,9 +148,8 @@ export const useQuotesStore = defineStore('quotes', {
       }
       const epoch = quoteEpoch
       const config = useConfigStore()
-      const extra = this.allDemandCodes.filter(
-        (code) => !config.stockList.includes(code) && !INDICES.includes(code),
-      )
+      const excluded = new Set([...config.stockList, ...INDICES])
+      const extra = this.allDemandCodes.filter((code) => !excluded.has(code))
       this.polling = true
       try {
         const res = await api.fetchQuotes(extra, force)

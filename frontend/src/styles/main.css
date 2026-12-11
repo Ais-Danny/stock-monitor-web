@@ -60,11 +60,7 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(1200px 600px at 85% -10%, var(--bg-glow-1), transparent 60%),
-    radial-gradient(900px 500px at -10% 20%, var(--bg-glow-2), transparent 55%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
   font-size: 14px;
@@ -72,8 +68,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 背景光晕独立成固定层：视觉与 background-attachment: fixed 一致，
+   但滚动时不再触发整页背景重绘（移动端尤其明显） */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, var(--bg-glow-1), transparent 60%),
+    radial-gradient(900px 500px at -10% 20%, var(--bg-glow-2), transparent 55%);
+}
+
 #app {
   min-height: 100vh;
+  position: relative;
+  z-index: 1;
 }
 
 a {

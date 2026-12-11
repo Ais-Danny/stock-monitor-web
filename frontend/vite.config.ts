@@ -16,6 +16,24 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    chunkSizeWarningLimit: 1800,
+    // echarts 按需引入后独立成包；上限按拆包后的实际体积收紧（见构建输出）
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/echarts') || id.includes('node_modules/zrender')) {
+            return 'echarts'
+          }
+          if (
+            id.includes('node_modules/vue') ||
+            id.includes('node_modules/pinia') ||
+            id.includes('node_modules/@vue')
+          ) {
+            return 'vue-vendor'
+          }
+          return undefined
+        },
+      },
+    },
   },
 })
