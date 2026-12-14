@@ -318,10 +318,31 @@ def _save_cache(snap: ZtSnapshot) -> None:
         print(f"[ZtService] 写缓存失败: {e}")
 
 
+# qdate 不是今天的缓存（开盘前/竞价时今日涨停池尚无数据，或非交易日）：
+# 不能当作最终版全天返回，否则交易日盘中梯队永远停在上一交易日，
+# 只有 force 能绕过（2026-12-14 实测）。改为节流复查：缓存抓取后
+# _PREV_DAY_RECHECK_SECONDS 内直接返回，超过则重新解析交易日；
+# 若仍是上一交易日，新快照的 fetched_at 会刷新，复查间隔随之重置。
+_PREV_DAY_RECHECK_SECONDS = 300
+
+
 def _cache_is_final(snap: ZtSnapshot, today: str) -> bool:
     if snap.qdate != today:
-        return True
+        return False
     return bool(snap.fetched_at) and snap.fetched_at >= _FINAL_AFTER
+
+
+def _prev_day_cache_fresh(snap: ZtSnapshot, now_cn: datetime.datetime) -> bool:
+    """上一交易日缓存是否还在复查间隔内（fetched_at 为当日 HH:MM:SS）。"""
+    try:
+        fetched = datetime.datetime.strptime(snap.fetched_at, "%H:%M:%S").time()
+    except (TypeError, ValueError):
+        return False
+    age = (
+        now_cn.hour * 3600 + now_cn.minute * 60 + now_cn.second
+        - (fetched.hour * 3600 + fetched.minute * 60 + fetched.second)
+    )
+    return 0 <= age < _PREV_DAY_RECHECK_SECONDS
 
 
 # ── 对外服务 ──
@@ -334,10 +355,17 @@ class ZtService:
             now = time.time()
             if not force and _MEMO is not None and now - _MEMO_TS < 15:
                 return _MEMO
-            today = _now_cn().strftime("%Y%m%d")
+            now_cn = _now_cn()
+            today = now_cn.strftime("%Y%m%d")
             if not force:
                 cached = _load_cache(today)
-                if cached is not None and _cache_is_final(cached, today):
+                if cached is not None and (
+                    _cache_is_final(cached, today)
+                    or (
+                        cached.qdate != today
+                        and _prev_day_cache_fresh(cached, now_cn)
+                    )
+                ):
                     _MEMO, _MEMO_TS = cached, now
                     return cached
             resolved = _resolve_trading_day()
