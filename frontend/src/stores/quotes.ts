@@ -6,6 +6,20 @@ import { useConfigStore } from './config'
 const HISTORY_CAP = 120
 const INDICES = ['sh000001', 'sz399001', 'sz399006', 'sh000688']
 
+function sameLevels(a: Quote['bids'], b: Quote['bids']): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i]?.price !== b[i]?.price ||
+      a[i]?.volume !== b[i]?.volume ||
+      a[i]?.amount !== b[i]?.amount
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 let demandPollScheduled = false
 let demandPollTimer: number | undefined
 let scheduledForce = false
@@ -119,12 +133,8 @@ export const useQuotesStore = defineStore('quotes', {
           prev.bid1 === quote.bid1 &&
           prev.bid1_volume === quote.bid1_volume &&
           prev.seal_amount === quote.seal_amount &&
-          prev.bids.length === quote.bids.length &&
-          prev.asks.length === quote.asks.length &&
-          prev.bids[0]?.price === quote.bids[0]?.price &&
-          prev.bids[0]?.volume === quote.bids[0]?.volume &&
-          prev.asks[0]?.price === quote.asks[0]?.price &&
-          prev.asks[0]?.volume === quote.asks[0]?.volume
+          sameLevels(prev.bids, quote.bids) &&
+          sameLevels(prev.asks, quote.asks)
         ) {
           continue
         }
