@@ -5,9 +5,8 @@ from __future__ import annotations
 import datetime
 from typing import Dict, List
 
-import requests
 
-from .common import UA, safe_float
+from .common import UA, get_with_retry, safe_float
 
 _HEADERS = {
     "User-Agent": UA,
@@ -28,9 +27,9 @@ class RankingService:
             "_": str(int(datetime.datetime.now().timestamp() * 1000)),
         }
         try:
-            resp = requests.get(
+            resp = get_with_retry(
                 "https://push2.eastmoney.com/api/qt/clist/get",
-                params=params, headers=_HEADERS, timeout=6,
+                params=params, headers=_HEADERS,
             )
             data = (resp.json() or {}).get("data") or {}
             diff = data.get("diff") or []

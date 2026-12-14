@@ -18,9 +18,8 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
-import requests
 
-from .common import UA, plain_code, safe_float, to_prefixed
+from .common import UA, get_with_retry, plain_code, safe_float, to_prefixed
 
 _HEADERS = {
     "User-Agent": UA,
@@ -122,8 +121,8 @@ def fetch_stocks(codes: List[str]) -> List[dict]:
         return []
     ordered = list(dict.fromkeys(to_prefixed(c) for c in codes if c))
     try:
-        resp = requests.get(
-            _QUOTE_URL + ",".join(ordered), headers=_HEADERS, timeout=5
+        resp = get_with_retry(
+            _QUOTE_URL + ",".join(ordered), headers=_HEADERS
         )
         # 腾讯返回 GBK 编码；显式解码避免中文名称乱码
         text = resp.content.decode("gbk", errors="replace")

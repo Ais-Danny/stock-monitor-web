@@ -6,9 +6,8 @@ import json
 import re
 from typing import List
 
-import requests
 
-from .common import UA
+from .common import UA, get_with_retry
 from .kline_service import KlineService
 
 _HEADERS = {
@@ -37,7 +36,7 @@ class ChartService:
             f"?code={tcode}&_var=min_data_{tcode}"
         )
         try:
-            resp = requests.get(url, headers=_HEADERS, timeout=5)
+            resp = get_with_retry(url, headers=_HEADERS)
             m = re.search(r"min_data_\w+=(.*)", resp.text)
             if not m:
                 return []
@@ -86,9 +85,9 @@ class ChartService:
             "iscr": 0,
         }
         try:
-            resp = requests.get(
+            resp = get_with_retry(
                 "https://push2his.eastmoney.com/api/qt/stock/trends2/get",
-                params=params, headers=_EM_HEADERS, timeout=5,
+                params=params, headers=_EM_HEADERS,
             )
             node = resp.json().get("data") or {}
             result: List[dict] = []

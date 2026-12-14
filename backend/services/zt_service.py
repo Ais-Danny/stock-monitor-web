@@ -24,10 +24,9 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-import requests
 
 from ..paths import CACHE_DIR
-from .common import UA, market_prefix, safe_float, safe_int
+from .common import UA, get_with_retry, market_prefix, safe_float, safe_int
 
 try:
     from zoneinfo import ZoneInfo
@@ -167,7 +166,7 @@ def _fetch_page(url: str, date_str: str, page_index: int) -> Optional[dict]:
         "_": str(int(_now_cn().timestamp() * 1000)),
     }
     try:
-        resp = requests.get(url, params=params, headers=_HEADERS, timeout=6)
+        resp = get_with_retry(url, params=params, headers=_HEADERS)
         data = (resp.json() or {}).get("data")
         return data if isinstance(data, dict) else None
     except Exception as e:  # noqa: BLE001
@@ -201,7 +200,7 @@ def _has_data(data: Optional[dict]) -> bool:
 
 def _latest_trade_date_hint() -> Optional[str]:
     try:
-        resp = requests.get(_INDEX_URL, headers=_HEADERS, timeout=5)
+        resp = get_with_retry(_INDEX_URL, headers=_HEADERS)
         text = resp.content.decode("gbk", errors="replace")
         import re
         m = re.search(r'"(.*)"', text)

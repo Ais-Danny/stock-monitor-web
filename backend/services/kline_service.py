@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import List
 
-import requests
 
-from .common import UA
+from .common import UA, get_with_retry
 
 _PERIOD_TO_KLT = {"day": "101", "min5": "5", "min1": "1"}
 _PERIOD_TO_SINA_SCALE = {"day": "240", "min5": "5"}
@@ -75,7 +74,7 @@ class KlineService:
             "&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"
         )
         try:
-            resp = requests.get(url, headers=_HEADERS, timeout=5)
+            resp = get_with_retry(url, headers=_HEADERS)
             raw = resp.json()
             klines = (raw.get("data") or {}).get("klines") or []
             result: List[dict] = []
@@ -112,7 +111,7 @@ class KlineService:
             "Referer": "https://finance.sina.com.cn/",
         }
         try:
-            resp = requests.get(url, headers=headers, timeout=5)
+            resp = get_with_retry(url, headers=headers)
             data = resp.json()
             if not data:
                 return []

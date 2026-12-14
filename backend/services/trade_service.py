@@ -21,7 +21,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .common import UA, to_prefixed
+from .common import UA, get_with_retry, to_prefixed
 from .kline_service import KlineService
 
 _TX_HEADERS = {
@@ -70,15 +70,6 @@ def _build_session() -> requests.Session:
     return session
 
 
-def _tx_session() -> requests.Session:
-    session = getattr(_local, "tx_session", None)
-    if session is None:
-        session = requests.Session()
-        session.headers.update(_TX_HEADERS)
-        _local.tx_session = session
-    return session
-
-
 def _session() -> requests.Session:
     session = getattr(_local, "session", None)
     if session is None:
@@ -120,7 +111,7 @@ def _note_failure(err) -> None:
 def _tx_page(code: str, page: int) -> Optional[List[dict]]:
     """取腾讯逐笔的某一页；请求失败返回 None，无数据返回 []。"""
     try:
-        resp = _tx_session().get(
+        resp = get_with_retry(
             _TX_URL,
             params={
                 "appn": "detail",
@@ -128,7 +119,7 @@ def _tx_page(code: str, page: int) -> Optional[List[dict]]:
                 "c": code,
                 "p": page,
             },
-            timeout=5,
+            headers=_TX_HEADERS,
         )
         text = resp.content.decode("gbk", errors="replace")
         if not text.strip():
