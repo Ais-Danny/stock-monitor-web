@@ -187,8 +187,13 @@ def put_config(
 ):
     if patch.stock_list is not None:
         raw = [str(c) for c in patch.stock_list]
-        normalized = normalize_codes(raw)
-        if len(normalized) != len({c for c in raw}):
+        # normalize_codes 默认 limit=200 会静默截断：自选超过 200 只时
+        # 旧逻辑误报「包含无效代码」且整表保存失败。放宽到导入上限 1000，
+        # 并按归一化后的去重集合校验（sh600519 与 600519 视为同一只）。
+        normalized = normalize_codes(raw, limit=1000)
+        if len(raw) > 1000:
+            raise HTTPException(status_code=400, detail="自选最多 1000 只")
+        if any(normalize_code(c) is None for c in raw):
             raise HTTPException(status_code=400, detail="自选列表包含无效代码")
         codes = repositories.replace_watchlist(db, user.id, normalized)
         hub = _hub(request)
@@ -248,7 +253,7 @@ def reorder_stocks(
     db: Session = Depends(get_db),
     user: User = Depends(get_ready_user),
 ):
-    codes = normalize_codes(body.codes)
+    codes = normalize_codes(body.codes, limit=1000)
     try:
         codes = repositories.reorder_watchlist(db, user.id, codes)
     except ValueError as exc:

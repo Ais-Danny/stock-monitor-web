@@ -234,6 +234,14 @@ class QuoteHub:
             self._fetch_and_store(codes)
             with self._lock:
                 self._last_cycle_mono = time.monotonic()
+                # 清理长期无人需求的行情条目：_entries 旧逻辑只增不减，
+                # 梯队/搜索点过的股票会永久驻留内存。保留并集内与
+                # 最近 1 小时内抓取过的（详情页临时需求靠 transient 续命）。
+                keep = set(codes)
+                cutoff = time.monotonic() - 3600
+                for code in list(self._entries):
+                    if code not in keep and self._entries[code].fetched_mono < cutoff:
+                        self._entries.pop(code, None)
 
     # ── 内部 ──
 

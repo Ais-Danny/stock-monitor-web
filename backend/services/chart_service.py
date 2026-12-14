@@ -7,7 +7,7 @@ import re
 from typing import List
 
 
-from .common import UA, get_with_retry
+from .common import UA, get_with_retry, to_prefixed
 from .kline_service import KlineService
 
 _HEADERS = {
@@ -69,11 +69,9 @@ class ChartService:
 
     @staticmethod
     def _tencent_code(code: str) -> str:
-        if code.startswith(("sh", "sz")):
-            return code.lower()
-        if code.startswith(("6", "9")):
-            return f"sh{code}"
-        return f"sz{code}"
+        # 统一走 to_prefixed：旧逻辑把北交所（bj / 4 / 8 / 92 开头）误拼成 sz，
+        # 北交所个股分时主源永远查不到、只能靠东财备源。
+        return to_prefixed(code.lower())
 
     @staticmethod
     def _fetch_eastmoney(code: str) -> List[dict]:

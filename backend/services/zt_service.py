@@ -311,9 +311,14 @@ def _load_cache(fetched_for: str) -> Optional[ZtSnapshot]:
 def _save_cache(snap: ZtSnapshot) -> None:
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        _cache_path(snap.fetched_for).write_text(
+        path = _cache_path(snap.fetched_for)
+        # 原子写：先写临时文件再 replace，避免并发读到写一半的 JSON
+        # （历史/趋势接口会遍历全部缓存文件，半截文件会被当坏缓存跳过）。
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(
             json.dumps(asdict(snap), ensure_ascii=False), encoding="utf-8"
         )
+        tmp.replace(path)
     except Exception as e:  # noqa: BLE001
         print(f"[ZtService] 写缓存失败: {e}")
 
@@ -407,7 +412,6 @@ class ZtService:
             try:
                 start = datetime.datetime.strptime(qdate, "%Y%m%d").date()
             except ValueError:
-                _PREV_MEMO[qdate] = None
                 return None
             for back in range(1, _MAX_BACKFILL_DAYS + 1):
                 date_str = (start - datetime.timedelta(days=back)).strftime("%Y%m%d")
@@ -418,7 +422,8 @@ class ZtService:
                 snap = _snapshot_from_pools(date_str, date_str, zt, zb)
                 _PREV_MEMO[qdate] = snap
                 return snap
-            _PREV_MEMO[qdate] = None
+            # 失败结果不进 memo：旧逻辑把 None 永久缓存，上游一次瞬时失败
+            # 就让该日晋级率/昨日竞价直到进程重启都为空。
             return None
 
     @staticmethod
@@ -544,8 +549,32 @@ def compute_emotion(qdate: str) -> dict:
     }
 
 
+_TREND_MEMO: dict = {"key": None, "rows": []}
+
+
+def _cache_fingerprint() -> tuple:
+    if not CACHE_DIR.exists():
+        return ()
+    items = []
+    for p in sorted(CACHE_DIR.glob("zt_*.json")):
+        try:
+            st = p.stat()
+            items.append((p.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            continue
+    return tuple(items)
+
+
 def build_trend() -> List[dict]:
-    """把 cache 中每个交易日的快照串成情绪周期序列。"""
+    """把 cache 中每个交易日的快照串成情绪周期序列。
+
+    结果按缓存文件指纹 memo：旧实现每次调用都遍历并解析全部缓存文件
+    （load_snapshot_for 还是逐日全表扫描，O(n²) 读文件），情绪页与
+    历史页每次打开都重复这笔开销；缓存文件不变时直接返回上次结果。
+    """
+    fingerprint = _cache_fingerprint()
+    if fingerprint and _TREND_MEMO["key"] == fingerprint:
+        return list(_TREND_MEMO["rows"])
     dates = sorted(ZtService.list_cached_dates())
     snaps: List[ZtSnapshot] = []
     for q in dates:
@@ -583,6 +612,9 @@ def build_trend() -> List[dict]:
             "promo_hit": promo_hit,
             "promo_total": promo_total,
         })
+    if fingerprint:
+        _TREND_MEMO["key"] = fingerprint
+        _TREND_MEMO["rows"] = list(rows)
     return rows
 
 

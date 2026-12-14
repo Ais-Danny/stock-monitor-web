@@ -25,6 +25,24 @@ from .settings import Settings
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
+class _CachedStaticFiles(StaticFiles):
+    """静态资源缓存头：Vite 产物文件名带 hash，可长缓存；index 必须回源校验。
+
+    旧逻辑无任何 Cache-Control，浏览器每次打开都要对每个 chunk 发
+    条件请求；部署新版后又可能因启发式缓存拿到旧 index 引用已删除的
+    chunk（白屏）。assets 长缓存 immutable + index no-cache 两头都解决。
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        path = str(full_path).replace("\\", "/")
+        if "/assets/" in path:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path.endswith("index.html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def _origin_allowed(request: Request, origin: str, settings: Settings) -> bool:
     if origin in settings.cors_origins:
         return True
@@ -97,7 +115,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"ok": True}
 
     if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
-        app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+        app.mount(
+            "/",
+            _CachedStaticFiles(directory=str(FRONTEND_DIST), html=True),
+            name="frontend",
+        )
     else:
         @app.get("/")
         def dev_hint():

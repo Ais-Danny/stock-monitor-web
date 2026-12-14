@@ -11,7 +11,7 @@ from ..auth.dependencies import get_db, get_ready_user
 from ..db import repositories
 from ..db.models import User
 from ..services import stock_service
-from ..services.cache import TTLCache
+from ..services.cache import TTLCache, UpstreamError
 from ..services.common import INDICES
 from ..services.ranking_service import RankingService
 from ..services.search_service import search_stocks
@@ -105,14 +105,24 @@ def ranking(
 ):
     limit = max(5, min(int(limit), 200))
     ttl = trading_ttl(5.0, 60.0)
-    result = _ranking_cache.get_or_load(
-        ("ranking", limit),
-        ttl,
-        lambda: RankingService.fetch_speed_rank(limit),
-        stale_ok=True,
-    )
+
+    def load():
+        rows = RankingService.fetch_speed_rank(limit)
+        if rows is None:
+            # 上游失败抛错走 stale 缓存；旧逻辑把 [] 当有效结果缓存，
+            # 首次加载失败时页面直接闪「接口异常」且要等 TTL 过期。
+            raise UpstreamError("涨速榜上游失败")
+        return rows
+
+    try:
+        result = _ranking_cache.get_or_load(
+            ("ranking", limit), ttl, load, stale_ok=True
+        )
+    except UpstreamError:
+        _set_cache_header(response, "MISS")
+        return {"rows": [], "ok": False}
     _set_cache_header(response, result.status)
-    return {"rows": result.value}
+    return {"rows": result.value, "ok": True}
 
 
 @router.get("/search")
@@ -126,8 +136,19 @@ def search(
         return {"results": []}
     key = keyword.lower()[:80]
     ttl = trading_ttl(60.0, 300.0)
-    result = _search_cache.get_or_load(
-        key, ttl, lambda: search_stocks(keyword), stale_ok=True
-    )
+
+    def load():
+        rows = search_stocks(keyword)
+        if not rows:
+            # 空结果不进缓存：上游瞬时失败时旧逻辑会把 [] 缓存 60~300 秒，
+            # 期间搜什么都无结果。抛错走 stale，无旧缓存则返回空。
+            raise UpstreamError("搜索无结果或上游失败")
+        return rows
+
+    try:
+        result = _search_cache.get_or_load(key, ttl, load, stale_ok=True)
+    except UpstreamError:
+        _set_cache_header(response, "MISS")
+        return {"results": []}
     _set_cache_header(response, result.status)
     return {"results": result.value}

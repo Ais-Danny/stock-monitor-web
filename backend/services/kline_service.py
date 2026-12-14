@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import List
 
 
-from .common import UA, get_with_retry
+from .common import UA, get_with_retry, to_prefixed
 
 _PERIOD_TO_KLT = {"day": "101", "min5": "5", "min1": "1"}
 _PERIOD_TO_SINA_SCALE = {"day": "240", "min5": "5"}
@@ -44,9 +44,8 @@ class KlineService:
 
     @staticmethod
     def _sina_symbol(code: str) -> str:
-        if code.startswith(("sh", "sz")):
-            return code
-        return ("sh" + code) if code.startswith(("5", "6", "9")) else ("sz" + code)
+        # 新浪符号含 bj 前缀；旧逻辑把北交所误拼成 sz，主源必然落空。
+        return to_prefixed(code.lower())
 
     @staticmethod
     def _normalize_time(raw: str, period: str) -> str:

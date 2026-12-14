@@ -37,8 +37,10 @@ class LoginRateLimiter:
             while queue and now - queue[0] > self._window:
                 queue.popleft()
             queue.append(now)
-            if len(queue) > self._max * 2:
-                self._failures.pop(key, None)
+            # 只保留最近 max 次失败记录。旧逻辑在超过 2*max 时整键删除，
+            # 等于攻击者多试几次就能把自己的限流清零（2026-12-14 审查发现）。
+            while len(queue) > self._max:
+                queue.popleft()
 
     def reset(self, key: str) -> None:
         with self._lock:

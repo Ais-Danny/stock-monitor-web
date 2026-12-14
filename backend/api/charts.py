@@ -35,14 +35,27 @@ def minute(
     if not normalized:
         raise HTTPException(status_code=400, detail="无效的股票代码")
     ttl = trading_ttl(3.0, 60.0)
-    result = _minute_cache.get_or_load(
-        normalized,
-        ttl,
-        lambda: ChartService.fetch_minute_data(normalized),
-        stale_ok=True,
-    )
+
+    def load():
+        points = ChartService.fetch_minute_data(normalized)
+        if not points:
+            # 空分时不进缓存（旧逻辑休市时把失败的 [] 缓存 60 秒，
+            # 详情页长时间空白）；抛错优先返回 stale 旧数据。
+            raise UpstreamError("分时上游无数据")
+        return points
+
+    try:
+        result = _minute_cache.get_or_load(normalized, ttl, load, stale_ok=True)
+    except UpstreamError:
+        _set_cache_header(response, "MISS")
+        return {"code": normalized, "points": [], "stale": False, "ok": False}
     _set_cache_header(response, result.status)
-    return {"code": normalized, "points": result.value, "stale": result.status == "STALE"}
+    return {
+        "code": normalized,
+        "points": result.value,
+        "stale": result.status == "STALE",
+        "ok": True,
+    }
 
 
 @router.get("/kline")
@@ -63,18 +76,33 @@ def kline(
         ttl = trading_ttl(60.0, 300.0)
     else:
         ttl = trading_ttl(30.0, 300.0)
-    result = _kline_cache.get_or_load(
-        (normalized, period, limit),
-        ttl,
-        lambda: KlineService.fetch_kline(normalized, period, limit),
-        stale_ok=True,
-    )
+    def load():
+        bars = KlineService.fetch_kline(normalized, period, limit)
+        if not bars:
+            # 同分时：失败的 [] 不能缓存 60~300 秒把 K 线页钉死在空白。
+            raise UpstreamError("K线上游无数据")
+        return bars
+
+    try:
+        result = _kline_cache.get_or_load(
+            (normalized, period, limit), ttl, load, stale_ok=True
+        )
+    except UpstreamError:
+        _set_cache_header(response, "MISS")
+        return {
+            "code": normalized,
+            "period": period,
+            "bars": [],
+            "stale": False,
+            "ok": False,
+        }
     _set_cache_header(response, result.status)
     return {
         "code": normalized,
         "period": period,
         "bars": result.value,
         "stale": result.status == "STALE",
+        "ok": True,
     }
 
 

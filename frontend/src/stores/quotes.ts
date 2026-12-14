@@ -175,11 +175,15 @@ export const useQuotesStore = defineStore('quotes', {
         }
       } finally {
         this.polling = false
-        if (this.pendingPoll) {
+        // reset()（登出/切用户）后不再尾随轮询，避免对已登出会话发请求
+        if (this.pendingPoll && epoch === quoteEpoch) {
           const nextForce = this.pendingForce
           this.pendingPoll = false
           this.pendingForce = false
           void this.poll(nextForce)
+        } else {
+          this.pendingPoll = false
+          this.pendingForce = false
         }
       }
     },

@@ -7,10 +7,12 @@ export const useLadderStore = defineStore('ladder', {
     snapshot: null as ZtSnapshot | null,
     loading: false,
     loadingForce: false,
+    pendingForce: false,
     error: '',
     loadedAt: 0,
     emotion: null as Emotion | null,
     emotionLoading: false,
+    pendingEmotionDate: null as string | null,
     prevSnapshot: null as ZtSnapshot | null,
     prevLoading: false,
     historyDates: [] as string[],
@@ -20,7 +22,12 @@ export const useLadderStore = defineStore('ladder', {
   }),
   actions: {
     async loadSnapshot(force = false) {
-      if (this.loading || this.loadingForce) return
+      // 普通加载进行中时点「强制重新拉取」不能被静默丢弃：排队尾随执行。
+      // （2026-12-14 梯队停在上一交易日时，强制拉取是唯一绕法。）
+      if (this.loading || this.loadingForce) {
+        if (force && !this.loadingForce) this.pendingForce = true
+        return
+      }
       if (force) this.loadingForce = true
       else this.loading = true
       this.error = ''
@@ -38,10 +45,18 @@ export const useLadderStore = defineStore('ladder', {
       } finally {
         this.loading = false
         this.loadingForce = false
+        if (this.pendingForce) {
+          this.pendingForce = false
+          void this.loadSnapshot(true)
+        }
       }
     },
     async loadEmotion(date = '') {
-      if (this.emotionLoading) return
+      // 日期变化时不能因上一轮未完成就丢弃，否则情绪数据停在旧日期。
+      if (this.emotionLoading) {
+        this.pendingEmotionDate = date
+        return
+      }
       this.emotionLoading = true
       try {
         const res = await api.fetchZtEmotion(date)
@@ -50,6 +65,13 @@ export const useLadderStore = defineStore('ladder', {
         this.emotion = null
       } finally {
         this.emotionLoading = false
+        if (this.pendingEmotionDate !== null && this.pendingEmotionDate !== date) {
+          const next = this.pendingEmotionDate
+          this.pendingEmotionDate = null
+          void this.loadEmotion(next)
+        } else {
+          this.pendingEmotionDate = null
+        }
       }
     },
     async loadPrevious(date: string) {

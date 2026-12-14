@@ -36,7 +36,15 @@ class TTLCache:
 
     def _trim(self) -> None:
         while len(self._entries) > self.maxsize:
-            self._entries.popitem(last=False)
+            evicted, _ = self._entries.popitem(last=False)
+            # 同步回收单飞锁，避免 _key_locks 随 key 数量无界增长；
+            # 正在被持有的锁跳过（下次 trim 再试），不影响单飞语义。
+            lock = self._key_locks.get(evicted)
+            if lock is not None and lock.acquire(blocking=False):
+                try:
+                    self._key_locks.pop(evicted, None)
+                finally:
+                    lock.release()
 
     def get_or_load(
         self,
@@ -49,6 +57,8 @@ class TTLCache:
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None and entry.expires_at > now:
+                # 命中也要刷新 LRU 顺序，否则热点 key 会被冷 key 挤掉
+                self._entries.move_to_end(key)
                 return CacheResult(
                     entry.value, "HIT", int((now - entry.stored_at) * 1000)
                 )
@@ -62,6 +72,7 @@ class TTLCache:
             with self._lock:
                 entry = self._entries.get(key)
                 if entry is not None and entry.expires_at > now:
+                    self._entries.move_to_end(key)
                     return CacheResult(
                         entry.value, "HIT", int((now - entry.stored_at) * 1000)
                     )
